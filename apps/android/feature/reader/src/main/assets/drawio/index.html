@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>drawio</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:#444;font:13px/1.5 system-ui,sans-serif}
+body.dark{background:#1f1f1f;color:#ddd}
+#hint{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;pointer-events:none;background:#fff}
+body.dark #hint{background:#1f1f1f}
+body.ready #hint{display:none}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent}
+</style>
+</head>
+<body data-state="loading">
+<div id="hint">正在读取原文件…</div>
+<script>
+/*
+ * 与 Web 的 DrawioPreview 同一份契约：viewer 走自持离线子集，xml 只经 postMessage 喂入；
+ * 帧加 sandbox="allow-scripts"（opaque origin），父页读不到帧内 DOM，帧也拿不到本站凭据。
+ * 本页自身跑在 WebView 的合成域名（khdx.local）下，/data/object 由 shouldInterceptRequest
+ * 带 Bearer 取回，因此 xml 不经过任何 URL。server 参数只给 viewer 静态资源的根地址。
+ */
+(() => {
+  var MAX = 16 * 1024 * 1024;
+  var q = new URLSearchParams(location.search);
+  var server = (q.get("server") || "").replace(/\/+$/, "");
+  var hint = document.getElementById("hint");
+  document.body.classList.toggle("dark", q.get("theme") === "dark");
+
+  function setState(s, text) {
+    document.body.dataset.state = s;
+    if (text) hint.textContent = text;
+  }
+
+  /* 官方存储的压缩页：encodeURIComponent → deflateRaw → base64；解不开就按需要外部形状包处理。 */
+  async function inflate(b64) {
+    try {
+      var bin = atob(b64.replace(/\s+/g, ""));
+      var raw = Uint8Array.from(bin, function (c) { return c.charCodeAt(0); });
+      var stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return decodeURIComponent(new TextDecoder().decode(await new Response(stream).arrayBuffer()));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function needsStencils(xml) {
+    var pages = Array.from(xml.matchAll(/<diagram\b[^>]*compressed="true"[^>]*>([\s\S]*?)<\/diagram>/gi));
+    var text = xml;
+    for (var i = 0; i < pages.length; i++) {
+      var one = await inflate(pages[i][1] || "");
+      if (one === null) return true;
+      text += "\n" + one;
+    }
+    var refs = Array.from(text.matchAll(/mxgraph\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+/g)).map(function (m) { return m[0]; });
+    if (!refs.length) return false;
+    var eager = await fetch(server + "/viewer-assets/drawio/kh-eager-shapes.json", { cache: "force-cache" })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (a) { return new Set(Array.isArray(a) ? a : []); })
+      .catch(function () { return new Set(); });
+    return refs.some(function (r) { return !eager.has(r); });
+  }
+
+  async function boot() {
+    if (!server) { setState("engine", "服务地址缺失，无法启动预览"); return; }
+    var bytes;
+    try {
+      var r = await fetch("/data/object", { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      bytes = new Uint8Array(await r.arrayBuffer());
+    } catch (e) {
+      setState("download", "原文件取不到，无法预览");
+      return;
+    }
+    if (bytes.byteLength > MAX) { setState("oversize", "图形超过 16 MB，只显示抽取文字"); return; }
+    var xml = new TextDecoder("utf-8").decode(bytes);
+    if (!/<(mxfile|mxGraphModel)\b/i.test(xml)) { setState("format", "文件里没有 mxGraph 图形"); return; }
+
+    setState("stencils", "正在启动离线绘图引擎…");
+    var stencils = await needsStencils(xml);
+    var src = server + "/viewer-assets/drawio/index.html?embed=1&proto=json&offline=1&chrome=0&sidebar=0&toolbar=0&gdocs=0&formats=pdf,png,jpg,svg&lang=zh" +
+      (stencils ? "&khStencils=1" : "");
+
+    var frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("title", "drawio");
+    var booted = false;
+    var done = false;
+    var markReady = function () {
+      if (done) return;
+      done = true;
+      document.body.classList.add("ready");
+      setState("ready", "");
+    };
+    var timer = setTimeout(function () {
+      if (!booted) setState("engine", "绘图引擎未能启动，稍后可下载原文件查看");
+    }, stencils ? 45000 : 20000);
+
+    window.addEventListener("message", function (ev) {
+      if (ev.source !== frame.contentWindow || typeof ev.data !== "string") return;
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (msg.event === "init") {
+        booted = true;
+        clearTimeout(timer);
+        frame.contentWindow.postMessage(JSON.stringify({ action: "load", xml: xml, fit: 1, noSaveBtn: 1 }), "*");
+        setState("fed", stencils ? "离线 viewer 渲染中（含外部形状库）…" : "离线 viewer 渲染中…");
+        setTimeout(markReady, 5000);
+      } else if (msg.event === "load") {
+        markReady();
+      }
+    });
+
+    hint.textContent = stencils ? "正在启动离线绘图引擎（含外部形状库）…" : "正在启动离线绘图引擎…";
+    frame.src = src;
+    document.body.appendChild(frame);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

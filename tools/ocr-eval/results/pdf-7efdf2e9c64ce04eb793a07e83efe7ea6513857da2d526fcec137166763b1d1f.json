@@ -1,0 +1,36 @@
+{
+ "pdf": "7efdf2e9c64ce04eb793a07e83efe7ea6513857da2d526fcec137166763b1d1f.pdf",
+ "page_count": 47,
+ "pages_needing_ocr": 3,
+ "ocr_init_ms": 466,
+ "sampled": 3,
+ "ocr_ms_avg": 2497,
+ "ocr_ms_max": 5093,
+ "raster_ms_avg": 195,
+ "per_page_seconds": 2.5,
+ "full_book_minutes_if_all_needed": 2.0,
+ "peak_rss_mb": 899,
+ "rows": [
+  {
+   "page_no": 1,
+   "latency_ms": 1731,
+   "lines": 3,
+   "chars": 25,
+   "text_head": "机器视觉标准产品手册\n进化，永不足够\nHIKROBOT"
+  },
+  {
+   "page_no": 4,
+   "latency_ms": 5093,
+   "lines": 53,
+   "chars": 688,
+   "text_head": "2020-2021年\nAMR安全控制器获颁SIL（安全完整性等级）认证\n2024年\n成立西安研发分公司\n构建机器觉技术交流平台V社区\n5月，全品类移动机器人累计下线10万台\n2017-2018年\n发布第四代移动机器人构架平台“智能基座”\n连续三年居全球出货量榜首（Interact\n移动机器人业务服务全球1,500+客户"
+  },
+  {
+   "page_no": 46,
+   "latency_ms": 667,
+   "lines": 0,
+   "chars": 0,
+   "text_head": ""
+  }
+ ]
+}

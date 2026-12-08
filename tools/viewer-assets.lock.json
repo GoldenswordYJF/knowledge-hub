@@ -1,0 +1,187 @@
+{
+  "$comment": "三期离线渲染资产清单：每条都是已实测的具体版本 + 字节 + sha256，构建期强制校验。未落地的切片只进 planned，不允许带猜测的哈希。",
+  "targetDir": "apps/web/public/viewer-assets",
+  "assets": [
+    {
+      "id": "mermaid-umd",
+      "version": "mermaid 12.3.0 官方 UMD（dist/mermaid.min.js）",
+      "license": "MIT",
+      "target": "mermaid/mermaid.min.js",
+      "bytes": 5537838,
+      "sha256": "336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3",
+      "note": "T1 正文围栏与 .mmd 文件页共用；前端按 `<script>` 直引，零 npm 依赖，引擎不进任何 js chunk。",
+      "urls": [
+        "https://registry.npmmirror.com/mermaid/12.3.0/files/dist/mermaid.min.js"
+      ]
+    },
+    {
+      "id": "drawio-index",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/index.html",
+      "bytes": 3929,
+      "sha256": "e6d10390c0547d4c8f43e562f81c30195ebb742de60a3866f2ed9cd4b34b93e0",
+      "note": "官方 index.html 裁掉外链元信息与图标引用，写死 CSP；**不得预加载 app.min.js**（bootstrap.js 的 mxscript 回调链是唯一启动路径）。",
+      "urls": [
+        "https://viewer.diagrams.net/index.html"
+      ]
+    },
+    {
+      "id": "drawio-bootstrap",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/bootstrap.js",
+      "bytes": 16890,
+      "sha256": "b517e419a137818d6af72448e2de04f67b9893b82e944d5612d158e3a87077c6",
+      "note": "官方启动脚本；fusion 构建令牌未替换会去 preload fusion.min.css，钉成 none。",
+      "urls": [
+        "https://viewer.diagrams.net/js/bootstrap.js"
+      ]
+    },
+    {
+      "id": "drawio-main",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/main.js",
+      "bytes": 447,
+      "sha256": "f2967ad73f4d8d20d8a910208a9ae8998d8c0dbaba90f5be049105b8496aa01d",
+      "note": "官方 main.js（App.main 入口）。",
+      "urls": [
+        "https://viewer.diagrams.net/js/main.js"
+      ]
+    },
+    {
+      "id": "drawio-app",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/app.min.js",
+      "bytes": 12145866,
+      "sha256": "9af83438355764c812dacab1bc66c97fdb851bbc9679b8cdad64da7041dc14a3",
+      "note": "官方引擎字节：裁掉 2 处 serviceWorker.register（§0 承重事实：SW 的 fetch 不受文档 CSP 约束），6 处 fonts.googleapis.com（含 2 处百分号编码）换成不可解析域；启动形状库清单改成 KH_SHAPE_SETS()（R-1052：官方非 dev 分支无条件加载 shapes+stencils+extensions 三件，真实 stencils 有 2.82 MB gz，只读预览必须按需）。其余域名只出现在帮助链接与示例数据里，只读嵌入不触达，出站判据交给 CDP 网络账。",
+      "urls": [
+        "https://viewer.diagrams.net/js/app.min.js"
+      ]
+    },
+    {
+      "id": "drawio-grapheditor-css",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/styles/grapheditor.css",
+      "bytes": 369266,
+      "sha256": "555a05802b677d2621ea5ec1967a19cc6c79e923d70f2800c049625e1a10c6f6",
+      "note": "官方样式（url() 全是 data:，无外链）。",
+      "urls": [
+        "https://viewer.diagrams.net/styles/grapheditor.css"
+      ]
+    },
+    {
+      "id": "drawio-mxgraph-common-css",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/mxgraph/css/common.css",
+      "bytes": 3549,
+      "sha256": "080278000f2a3bdba6d29f426f24654b5041539d3c4868a9434028e141db92a7",
+      "note": "mxGraph 基础样式，缺了图元没尺寸。",
+      "urls": [
+        "https://viewer.diagrams.net/mxgraph/css/common.css"
+      ]
+    },
+    {
+      "id": "drawio-dia-txt",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/resources/dia.txt",
+      "bytes": 195429,
+      "sha256": "5df264626166cca16508e1e5deec4219f731ce3f9e6a6c92d9202798cc50cb4d",
+      "note": "官方英文资源串（缺则界面文案报错）。",
+      "urls": [
+        "https://viewer.diagrams.net/resources/dia.txt"
+      ]
+    },
+    {
+      "id": "drawio-dia-zh",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/resources/dia_zh.txt",
+      "bytes": 164961,
+      "sha256": "93db62a20e9eb84803297913fe68c126138d3cd8da8791347ca4676907e10c12",
+      "note": "中文资源串（?lang=zh 走它；opaque origin 下这趟 XHR 算跨源，服务侧必须带 ACAO）。",
+      "urls": [
+        "https://viewer.diagrams.net/resources/dia_zh.txt"
+      ]
+    },
+    {
+      "id": "drawio-preconfig",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/PreConfig.js",
+      "bytes": 158,
+      "sha256": "a94da9bcabe8deb87c4c7b185b6b0b4d1e2da8517d47a72038d6cc8f85573970",
+      "note": "自著 2 行桩：保住 bootstrap 的加载链，同时把遥测域钉死为空。",
+      "urls": []
+    },
+    {
+      "id": "drawio-postconfig",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/PostConfig.js",
+      "bytes": 67,
+      "sha256": "e804213457975582ed52ddfdd81b4a577b913ea552e41d1071539b07aa0693eb",
+      "note": "自著 1 行桩。",
+      "urls": []
+    },
+    {
+      "id": "drawio-shapes-legacy",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/shapes-14-6-5.min.js",
+      "bytes": 1521144,
+      "sha256": "1cee9554baa897ac874cc0194504119a0c9f6ffdd85dfe642a285446edea51a4",
+      "note": "官方 14.x 兼容形状库（实测 1,521,144 B / 193 KB gz、719 处 mxCellRenderer.registerShape ⇒ 733 个形状名，零外链零网络调用）：覆盖 arrows2/bpmn/archimate/er/sysml/ios 等 JS 实现图元；AWS/Azure/Cisco 的图标本体在 stencils.min.js。",
+      "urls": [
+        "https://viewer.diagrams.net/js/shapes-14-6-5.min.js"
+      ]
+    },
+    {
+      "id": "drawio-stencils",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/stencils.min.js",
+      "bytes": 3914246,
+      "sha256": "c9beaba2221993dcb398802078b7d44222edaa2cfa09b9b1541aa2c846ee948c",
+      "note": "官方外部形状库（实测 3,914,246 B / 2.82 MB gz、202 套：AWS/Azure/Cisco/GCP/Office/rack/signs…，形状定义内联为 base64+deflate 并改写 mxStencilRegistry.loadStencil，零外链零网络调用）：自持后这类图不再是占位；因单趟要 2.82 MB，改由 urlParams.khStencils 按需加载。",
+      "urls": [
+        "https://viewer.diagrams.net/js/stencils.min.js"
+      ]
+    },
+    {
+      "id": "drawio-extensions",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/js/extensions.min.js",
+      "bytes": 288,
+      "sha256": "eb4a430d8ef6694a78e02cf4755ea214734c8fce6b608888237a66338310be8f",
+      "note": "自著 1 行桩（R-1051 实测口径：它是编辑器插件包而非形状库，不参与渲染）。",
+      "urls": []
+    },
+    {
+      "id": "drawio-eager-shapes",
+      "version": "viewer.diagrams.net 现网（子集与补丁见 tools/build-drawio-subset.mjs）",
+      "license": "Apache-2.0",
+      "target": "drawio/kh-eager-shapes.json",
+      "bytes": 21648,
+      "sha256": "9b843f1a2017e1e1767a82547fe9b20381c8cccf4dadbcaf636bc0d5b8b31165",
+      "note": "自著派生清单：从 shapes-14-6-5.min.js 字节导出的 733 个 JS 注册形状名（21,648 B / 实测 4 KB gz），供 DrawioPreview 判定是否按需加载 stencils.min.js。",
+      "urls": []
+    }
+  ],
+  "planned": [],
+  "bundled": [
+    {
+      "id": "file-viewer-3d",
+      "version": "@file-viewer/core@3.3.7 + @file-viewer/renderer-3d@3.3.7 + three@0.187.0（Apache-2.0）",
+      "slice": "T3a",
+      "note": "不落 targetDir：mesh 引擎是 npm 依赖，随 vite 打进懒 chunk（首次点开三维页才付字节），版本由 apps/web/package.json 与 pnpm-lock.yaml 钉住。实测 dist 增量 +1.70 MB、单页按需 JS 增量 149 KB。occt-import-js@0.0.23（wasm 7426 KB，STEP/IGES）属 T3b，未落地。"
+    }
+  ]
+}

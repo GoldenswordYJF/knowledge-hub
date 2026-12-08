@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0F1115; color: #E5E7EB;
+    font-family: -apple-system, "Segoe UI", sans-serif; }
+  body.light { background: #FFFFFF; color: #1F2328; }
+  #c { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; font-size: 14px; line-height: 1.6; color: #9DA7B3; }
+  body.light #msg { color: #57606A; }
+</style>
+<script type="importmap">{ "imports": { "three": "./three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg">正在加载三维模型…</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "./OrbitControls.js";
+
+const params = new URLSearchParams(location.search);
+const ext = (params.get("ext") || "").toLowerCase();
+const dark = params.get("theme") !== "light";
+if (!dark) document.body.classList.add("light");
+const msg = document.getElementById("msg");
+const canvas = document.getElementById("c");
+
+function fail(text) {
+  msg.textContent = text;
+  msg.style.display = "flex";
+}
+window.addEventListener("error", (e) => fail("预览渲染失败：" + (e.message || "未知错误")));
+window.addEventListener("unhandledrejection", (e) => {
+  const reason = e.reason;
+  fail("预览渲染失败：" + (reason && reason.message ? reason.message : String(reason || "未知错误")));
+});
+
+const MODEL_COLOR = dark ? 0xB8C4D6 : 0x8494A8;
+
+function standardMaterial(vertexColors) {
+  return new THREE.MeshStandardMaterial({
+    color: vertexColors ? 0xFFFFFF : MODEL_COLOR,
+    vertexColors: !!vertexColors,
+    metalness: 0.15,
+    roughness: 0.75,
+    side: THREE.DoubleSide,
+  });
+}
+
+async function buildModel(bytes) {
+  if (ext === "stl") {
+    const { STLLoader } = await import("./STLLoader.js");
+    const geom = new STLLoader().parse(bytes);
+    // STL 里的法线常是全零（建模软件没写），不重算就是一片黑
+    geom.deleteAttribute("normal");
+    geom.computeVertexNormals();
+    return new THREE.Mesh(geom, standardMaterial(false));
+  }
+  if (ext === "ply") {
+    const { PLYLoader } = await import("./PLYLoader.js");
+    const geom = new PLYLoader().parse(bytes);
+    if (!geom.getAttribute("normal")) geom.computeVertexNormals();
+    return new THREE.Mesh(geom, standardMaterial(!!geom.getAttribute("color")));
+  }
+  if (ext === "obj") {
+    const { OBJLoader } = await import("./OBJLoader.js");
+    const group = new OBJLoader().parse(new TextDecoder().decode(bytes));
+    group.traverse((o) => {
+      if (o.isMesh) {
+        const old = o.material;
+        o.material = standardMaterial(false);
+        if (old && old.dispose) old.dispose();
+      }
+    });
+    return group;
+  }
+  if (ext === "glb" || ext === "gltf") {
+    const { GLTFLoader } = await import("./GLTFLoader.js");
+    const gltf = await new GLTFLoader().parseAsync(bytes, "");
+    return gltf.scene;
+  }
+  throw new Error("该格式暂不支持在线预览");
+}
+
+async function main() {
+  const res = await fetch("/data/object", { cache: "no-store" });
+  if (!res.ok) throw new Error("原文件读取失败（HTTP " + res.status + "）");
+  const bytes = await res.arrayBuffer();
+  if (!bytes.byteLength) throw new Error("原文件是空文件");
+
+  const root = await buildModel(bytes);
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (e) {
+    fail("本机 WebView 不支持 WebGL2，无法预览三维模型（可下载原文件）");
+    return;
+  }
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(dark ? 0x0F1115 : 0xFFFFFF);
+  scene.add(new THREE.HemisphereLight(0xffffff, dark ? 0x334155 : 0xBFC7D1, 2.2));
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  key.position.set(1, 1.6, 1.2);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 1.0);
+  fill.position.set(-1.2, -0.6, -1);
+  scene.add(fill);
+
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) throw new Error("模型不含可渲染的几何体");
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const radius = Math.max(sphere.radius, 1e-4);
+
+  root.position.sub(sphere.center);
+  scene.add(root);
+
+  const grid = new THREE.GridHelper(
+    radius * 4,
+    20,
+    dark ? 0x3A4250 : 0xD8DDE4,
+    dark ? 0x262C36 : 0xEEF1F5,
+  );
+  grid.position.y = box.min.y - sphere.center.y;
+  scene.add(grid);
+
+  const camera = new THREE.PerspectiveCamera(45, 1, radius / 100, radius * 100);
+  const dist = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.5;
+  const dir = new THREE.Vector3(1, 0.75, 0.9).normalize();
+  camera.position.copy(dir.multiplyScalar(dist));
+  camera.lookAt(0, 0, 0);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = radius * 0.35;
+  controls.maxDistance = radius * 12;
+  controls.target.set(0, 0, 0);
+
+  // WebView 在首帧布局前可能给到 0 尺寸；以画布自身盒尺寸为准，尺寸变化时再同步。
+  // 个别 WebView 上 html/body 的百分比高度会解析成 0（画布恒 0 高、模型不可见），
+  // 此时改用视口像素尺寸钉死 html/body/画布，并在旋转/尺寸变化时按视口重新钉。
+  let pinned = false;
+  let sized = false;
+  function applySize() {
+    const rect = canvas.getBoundingClientRect();
+    let w = Math.round(rect.width);
+    let h = Math.round(rect.height);
+    if (pinned || w < 1 || h < 1) {
+      w = Math.round(window.innerWidth) || document.documentElement.clientWidth || 0;
+      h = Math.round(window.innerHeight) || document.documentElement.clientHeight || 0;
+      if (w < 1 || h < 1) return false;
+      pinned = true;
+      document.documentElement.style.height = h + "px";
+      document.body.style.height = h + "px";
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    sized = true;
+    return true;
+  }
+  applySize();
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => {
+      if (applySize()) renderNow();
+    }).observe(canvas);
+  }
+  window.addEventListener("resize", () => {
+    if (applySize()) renderNow();
+  });
+
+  let firstFrame = false;
+  function renderNow() {
+    if (!sized) applySize();
+    if (!sized) return;
+    renderer.render(scene, camera);
+    if (!firstFrame) {
+      firstFrame = true;
+      msg.style.display = "none";
+    }
+  }
+
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    renderNow();
+  });
+}
+
+main().catch((e) => fail(e && e.message ? e.message : "预览失败，可下载原文件"));
+</script>
+</body>
+</html>

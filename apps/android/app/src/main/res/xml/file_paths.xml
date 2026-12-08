@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- UpdateManager 优先写 getExternalFilesDir("updates")，无外部存储时退回 filesDir/updates。 -->
+    <external-files-path name="updates" path="updates/" />
+    <files-path name="updates-internal" path="updates/" />
+    <!-- 随手贴：录音与拍照临时文件，上传成功后删除。 -->
+    <cache-path name="inbox" path="inbox/" />
+</paths>

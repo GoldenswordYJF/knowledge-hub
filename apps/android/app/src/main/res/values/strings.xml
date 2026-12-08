@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Knowledge Hub</string>
+    <string name="shortcut_inbox_short">随手贴</string>
+    <string name="shortcut_inbox_long">打开随手贴</string>
+</resources>

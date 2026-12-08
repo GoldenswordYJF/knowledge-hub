@@ -1,0 +1,49 @@
+{
+  "_note": "GT 分两层：exact_transcript 用于精确字准率（合成样本 + 少量清晰短文本），keywords 用于真实样本的检索可用性判定（关键词命中＝这条正文能不能被搜到）。",
+  "samples": [
+    {
+      "file": "E_doc_28.png",
+      "class": "synthetic-doc",
+      "exact_transcript": true,
+      "keywords": ["反无系统试验记录", "雷达截面积", "链路丢包率", "端到端时延", "虚警率", "电池容量衰减"]
+    },
+    {
+      "file": "E_small_16.png",
+      "class": "synthetic-small",
+      "exact_transcript": true,
+      "keywords": ["反无系统试验记录", "雷达截面积", "链路丢包率", "端到端时延", "虚警率", "电池容量衰减"]
+    },
+    {
+      "file": "A_photo.jpg",
+      "class": "photo-no-text",
+      "note": "6120x8160 湖景照片，正文应为空；用来测幻觉输出与大图耗时/内存",
+      "keywords": []
+    },
+    {
+      "file": "B_small.png",
+      "class": "photo-of-slide",
+      "note": "翻拍 PPT 页（北斗监测评估任务书），带斜向水印，480x550 低分辨率",
+      "keywords": ["任务目标", "工作内容及要求", "基本方案", "成果形式", "数字孪生", "北斗导航服务性能分析", "点波束", "监测站点选址", "专利3份", "300字左右"]
+    },
+    {
+      "file": "C_screenshot.png",
+      "class": "dense-diagram",
+      "note": "工程目录树截图（763x1482），小字号中英混排、框线密集",
+      "keywords": ["ClockMaster", "project-spec", "meta-user", "recipes-bsp", "recipes-kernel", "plnx_workspace", "components", "临时产物", "用户", "顶层驱动"]
+    },
+    {
+      "file": "D_scan_p1.png",
+      "class": "scanned-pdf-page",
+      "note": "真实 PDF 第 1 页（get_text() 返回 0 字符，纯图），封面三行大字",
+      "exact_transcript": false,
+      "short_transcript": "机器视觉标准产品手册 进化，永不足够 HIKROBOT",
+      "keywords": ["机器视觉标准产品手册", "进化", "永不足够", "HIKROBOT"]
+    },
+    {
+      "file": "D_scan_p4.png",
+      "class": "scanned-pdf-page-dense",
+      "note": "同一 PDF 第 4 页（get_text() 仅 8 字符），多栏时间线小字，最难",
+      "keywords": ["2014", "2015", "杭州海康机器人技术有限公司成立", "发布", "相机", "移动机器人", "10万台", "西安研发分公司", "软硬件双轮驱动", "完善产品布局", "深耕行业", "同行智远", "共筑智造生态"]
+    }
+  ]
+}

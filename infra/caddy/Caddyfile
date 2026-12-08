@@ -1,0 +1,16 @@
+# Knowledge Hub 入口反代（lan profile）
+# 局域网 HTTP；自签 TLS 与域名策略在 M1-D 接入前端后细化。
+:80 {
+	# M1-A 起 api 容器上线；未就绪时返回 502 不影响其它服务
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle {
+		# SSE 需要关闭缓冲
+		header -Cache-Control
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-Proto http
+		}
+	}
+}

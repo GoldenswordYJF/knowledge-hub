@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>T2 spike harness</title>
+<style>html,body{margin:0;height:100%;font:12px/1.4 monospace}#log{height:90px;overflow:auto;padding:4px;background:#111;color:#8f8}#box{position:absolute;top:90px;left:0;right:0;bottom:0}iframe{width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<div id="log"></div>
+<div id="box"><iframe id="f" sandbox="allow-scripts" src="index.html?embed=1&proto=json&offline=1&chrome=0&sidebar=0&toolbar=0&gdocs=0&formats=pdf,png,jpg,svg&lang=zh"></iframe></div>
+<script>
+window.__spike = { events: [], replies: {}, errors: [] };
+var FILE = new URLSearchParams(location.search).get("file") || "fixture.drawio";
+var want = new URLSearchParams(location.search).get("want") || "load,getDiff";
+var done = {};
+function log(t) {
+  var d = document.getElementById("log");
+  d.textContent += t + "\n";
+  d.scrollTop = d.scrollHeight;
+}
+window.onerror = function (m) { window.__spike.errors.push(String(m)); };
+window.__ready = function () { return want.split(",").every(function (k) { return done[k]; }); };
+window.addEventListener("message", function (ev) {
+  var frame = document.getElementById("f");
+  if (!frame.contentWindow || ev.source !== frame.contentWindow) return;
+  var d = ev.data;
+  if (typeof d !== "string") return;
+  try { d = JSON.parse(d); } catch (e) { return; }
+  var name = d.event || (d.error ? "error" : "unknown");
+  window.__spike.events.push(name);
+  window.__spike.replies[name] = d;
+  done[name] = true;
+  log("evt " + name);
+  if (name === "init") {
+    fetch(FILE).then(function (r) { return r.text(); }).then(function (xml) {
+      log("fed " + xml.length + "B from " + FILE);
+      frame.contentWindow.postMessage(JSON.stringify({ action: "load", xml: xml, fit: 1, noSaveBtn: 1 }), "*");
+      setTimeout(function () { frame.contentWindow.postMessage(JSON.stringify({ action: "getDiff" }), "*"); }, 2500);
+    });
+  }
+}, false);
+log("harness ready");
+</script>
+</body>
+</html>

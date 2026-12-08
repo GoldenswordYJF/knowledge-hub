@@ -1,0 +1,12 @@
+torch==2.15.0
+openvino==2026.4.1
+openvino-tokenizers==2026.4.1.0
+transformers==5.15.1
+accelerate==1.16.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+modelscope==1.40.3
+numpy==2.4.6
+# optimum-intel 需 git 版（含 Qwen3 feature-extraction），单独装：
+#   pip install "optimum-intel @ git+https://github.com/huggingface/optimum-intel.git"
+# 实测 commit 7995031（optimum-intel 2.3.0.dev0）

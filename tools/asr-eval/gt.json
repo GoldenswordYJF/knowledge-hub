@@ -1,0 +1,24 @@
+{
+  "_note": "GT 待检测时补：真实转写必须人工校对（不臆造），校对后写成 samples/<同名>.txt 即被 score.py 用于 CER；keywords 用来判检索可用性。S_hf_* 来自 sherpa-onnx paraformer 仓库 test_wavs，内容未经核实，只保证是真人中文语音。",
+  "_todo": [
+    "用户提供的真实录音（会议/电话/现场）放进 samples/ 并补 keywords",
+    "每条补 8k/电话带宽与长音频（>60 s）用例，用来暴露 paraformer 的单次长度上限",
+    "GPU 腿的显存基线：跑前读 nvidia-smi，run-asr.py --device cuda 已逐条记录 gpu_used_mib"
+  ],
+  "samples": [
+    { "file": "S_hf_0.wav", "class": "mandarin-near-field", "keywords": [] },
+    { "file": "S_hf_1.wav", "class": "mandarin-near-field", "keywords": [] },
+    { "file": "S_hf_2.wav", "class": "mandarin-near-field", "keywords": [] },
+    { "file": "S_hf_3-sichuan.wav", "class": "dialect-sichuan", "keywords": [] },
+    { "file": "S_hf_4-tianjin.wav", "class": "dialect-tianjin", "keywords": [] },
+    { "file": "S_hf_5-henan.wav", "class": "dialect-henan", "keywords": [] },
+    { "file": "S_hf_6-zh-en.wav", "class": "code-switch-zh-en", "keywords": [] },
+    { "file": "S_hf_8k.wav", "class": "telephone-8k", "keywords": [] },
+    {
+      "file": "L1_long3m.wav",
+      "class": "synthetic-long-meeting",
+      "note": "由 T1…T9 拼成约 5.7 分钟、含 1 段 8 s 静音的长录音（make-long.py）；CER 用同名 txt，关键词判『长录音入库后能搜到哪些段』",
+      "keywords": ["DP83867", "RGMII", "除险加固", "渗流渗压", "雷达截面积", "链路丢包率", "端到端时延", "电池容量衰减", "pgvector", "引用跳转", "缺陷检测", "降频保护", "语音活动检测", "检索召回"]
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-seed/
+*.tsbuildinfo
+build/
+out/
+*.tsbuildinfo
+coverage/
+.vite/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv*/
+
+# 模型与推理产物（宿主机侧，勿入库）
+models/
+*.ir
+*.bin
+*.safetensors
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+
+# 运行时数据
+backups/
+var/
+*.log
+
+# spike 调试临时产物
+.*.txt
+.*.json
+.*.npy
+
+# 编辑器/系统
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# 安卓发布包（安装包不入库；latest.json 由 tools/publish-android-apk.mjs 生成）
+releases/android/*.apk
+
+# 内部资料（不公开：开发记录、需求、原型、计划与评估）
+开发记录.md
+架构与运行态.md
+M1-实现计划.md
+M2-A-实现计划.md
+知识图谱重构提案.md
+阶段性总结-2026-11-27.md
+预览三期-实现计划.md
+drawio预览评估-2026-11-27.md
+docs/
+vibe_images/
+Start.txt
+kh-start.cmd
+kh-stop.cmd
+
+# 历史备份包（存放在仓库外；误放仓库时也不入库）
+*.bundle

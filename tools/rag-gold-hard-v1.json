@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "rag-hard-paraphrase-v1",
+  "status": "provisional",
+  "createdAt": "2026-11-26T13:24:27.140Z",
+  "annotation": {
+    "annotatorCount": 1,
+    "annotators": [
+      "assistant-single"
+    ],
+    "verified": false,
+    "agreement": null,
+    "note": "零/低词汇重叠改写问句；入选条件=dense+sparse 基线 recall@10<1 或 top1 miss。单人 provisional。"
+  },
+  "corpus": {
+    "spaceId": "01a1fd42-0644-729c-8214-0c413e4ceea7"
+  },
+  "cases": [
+    {
+      "id": "H-02",
+      "query": "无人机上跑视觉算法选哪颗国产芯片",
+      "relevantPages": [
+        "01a207d4-14a1-7ffe-8022-91fc543f78dc",
+        "01a2156c-b0e1-7ef6-8d0c-d0c5183532e4"
+      ],
+      "kind": "paraphrase"
+    },
+    {
+      "id": "H-07",
+      "query": "图像传感器寄存器配置和接口调试常见坑",
+      "relevantPages": [
+        "01a2158c-a911-7133-8f28-06fe52c246cf",
+        "01a21568-9281-778b-b846-c66059a7ce47"
+      ],
+      "kind": "paraphrase"
+    },
+    {
+      "id": "H-11",
+      "query": "Zynq 器件的封装和引脚规格去哪查",
+      "relevantPages": [
+        "01a1fde2-d8a2-7068-8fe6-ff6c037785d1"
+      ],
+      "kind": "paraphrase"
+    }
+  ]
+}

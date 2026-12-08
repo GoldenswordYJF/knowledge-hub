@@ -1,0 +1,14 @@
+# 文本抽取 Worker 依赖（tools/parser/parse.py）。
+# 安装（Linux/WSL，国内源）：
+#   python3 -m venv .venv-parser
+#   .venv-parser/bin/pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r tools/parser/requirements.txt
+# Windows 主机上把 .venv-parser 换成 Scripts\python.exe，并用 KH_PARSER_PY 指定解释器绝对路径。
+# PDF：pypdfium2(Apache-2.0 + PDFium BSD-3) 抽文本与栅格；pypdf(BSD-3) 判加密/读元数据。
+pypdfium2==4.30.0
+pypdf==5.1.0
+cryptography==44.0.0
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+# 仅自检样本生成（tools/parser/make_fixtures.py），解析路径不 import。
+reportlab==4.2.5

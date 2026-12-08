@@ -1,0 +1,10 @@
+av==17.1.0
+ctranslate2==4.9.1
+faster-whisper==1.2.1
+huggingface_hub==2.4.0
+numpy==2.2.6
+onnxruntime==1.23.2
+sherpa-onnx-core==2.0.3
+sherpa_onnx==2.0.3
+soundfile==0.14.0
+zhconv==1.4.3

@@ -1,0 +1,1004 @@
+// Knowledge Hub — M1 Prisma schema（核心闭环：接入+检索+问答+权限+备份）
+//
+// 分层策略：本 schema 是 Prisma Client 的 ORM 视图；pgvector / tsvector / citext /
+// inet 等 Prisma 不能原生表达的类型用 Unsupported 或 String 承载，并在手写迁移
+// migrations/0_init/migration.sql 中落地真实 PG 类型、CHECK、部分唯一索引、HNSW/GIN
+// 与 tsv 触发器。因此 `prisma migrate diff` 的漂移属预期，结构以手写迁移为准。
+// 列名统一 snake_case（@map），与 DDL / 原生 ACL 与检索 SQL 对齐。
+//
+// 后置（各自里程碑再增量建表）：page_versions / page_collab_snapshots（M2 协同）、
+// tags / page_tags / page_links（组织）、ai_suggestions（M2）、share_links（M3）、comments（P2）。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ 身份 ============
+
+model User {
+  id            String    @id @db.Uuid
+  email         String    @unique @db.Text // 迁移中列类型为 citext
+  name          String    @db.Text
+  passwordHash  String    @map("password_hash") @db.Text
+  isSystemAdmin Boolean   @default(false) @map("is_system_admin")
+  kind          String    @default("member") @db.Text // member|guest（CHECK）
+  status        String    @default("active") @db.Text // active|disabled（CHECK）
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz(6)
+
+  sessions            Session[]
+  deviceSessions      DeviceSession[]
+  passwordResets      PasswordReset[] @relation("PasswordResetUser")
+  passwordResetsBy    PasswordReset[] @relation("PasswordResetCreator")
+  invitesCreated      Invite[]        @relation("InviteCreator")
+  invitesAccepted     Invite[]        @relation("InviteAcceptor")
+  ownedSpaces         Space[]
+  spaceMemberships    SpaceMember[]
+  pagesCreated        Page[]          @relation("PageCreator")
+  pagesUpdated        Page[]          @relation("PageUpdater")
+  pagesPublicApproved Page[]          @relation("PagePublicApprover")
+  aclGrants           PageAcl[]
+  aclGrantedBy        PageAcl[]       @relation("AclGranter")
+  objects             Object[]
+  chatSessions        ChatSession[]
+  chatMessages        ChatMessage[]
+  pageApprovals       Approval[]      @relation("ApprovalRequester")
+  decidedApprovals    Approval[]      @relation("ApprovalDecider")
+  notifications       Notification[]
+  systemSettings      SystemSetting[]
+  backups             Backup[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.Text
+  ip        String?  @db.Text // inet
+  userAgent String?  @map("user_agent") @db.Text
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model DeviceSession {
+  id               String    @id @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  familyId         String    @unique @map("family_id") @db.Uuid
+  deviceName       String?   @map("device_name") @db.Text
+  platform         String    @db.Text
+  accessTokenHash  String    @unique @map("access_token_hash") @db.Char(64)
+  accessExpiresAt  DateTime  @map("access_expires_at") @db.Timestamptz(6)
+  refreshExpiresAt DateTime  @map("refresh_expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  ip               String?   @db.Text
+  userAgent        String?   @map("user_agent") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens DeviceRefreshToken[]
+
+  @@index([userId, revokedAt, lastSeenAt])
+  @@map("device_sessions")
+}
+
+model DeviceRefreshToken {
+  id        String    @id @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session DeviceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, expiresAt])
+  @@map("device_refresh_tokens")
+}
+
+model PasswordReset {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Text
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User @relation("PasswordResetUser", fields: [userId], references: [id], onDelete: Cascade)
+  creator User @relation("PasswordResetCreator", fields: [createdBy], references: [id])
+
+  @@index([userId])
+  @@map("password_resets")
+}
+
+model Invite {
+  id         String    @id @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Text
+  email      String?   @db.Text // citext
+  role       String    @db.Text // space_admin|editor|viewer|guest（CHECK）
+  spaceId    String?   @map("space_id") @db.Uuid
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdBy  String    @map("created_by") @db.Uuid
+  acceptedBy String?   @map("accepted_by") @db.Uuid
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  creator  User   @relation("InviteCreator", fields: [createdBy], references: [id])
+  acceptor User?  @relation("InviteAcceptor", fields: [acceptedBy], references: [id])
+  space    Space? @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@map("invites")
+}
+
+// ============ 空间 ============
+
+model Space {
+  id              String    @id @db.Uuid
+  name            String    @db.Text
+  slug            String    @unique @db.Text // citext
+  description     String?   @db.Text
+  kind            String    @default("internal") @db.Text // internal|public（CHECK）
+  ownerId         String    @map("owner_id") @db.Uuid
+  aclVersion      BigInt    @default(0) @map("acl_version")
+  syncSeq         BigInt    @default(0) @map("sync_seq")
+  graphGeneration BigInt    @default(0) @map("graph_generation")
+  curationVersion BigInt    @default(0) @map("curation_version")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  owner   User          @relation(fields: [ownerId], references: [id])
+  members SpaceMember[]
+  invites Invite[]
+  pages   Page[]
+  tombstones PageTombstone[]
+
+  knowledgePublication KnowledgeGraphPublication?
+  knowledgeOntologies  KnowledgeOntology[]
+  knowledgeRuns        KnowledgeGraphRun[]
+  knowledgeNodes       KnowledgeNode[]
+  knowledgeDirtyPages  KnowledgeDirtyPage[]
+  knowledgeRelations   KnowledgeRelation[]
+  kgTopics             KgTopic[]
+  kgTopicEdges         KgTopicEdge[]
+  kgTopicDirtyPages    KgTopicDirtyPage[]
+
+  @@map("spaces")
+}
+
+model SpaceMember {
+  spaceId   String   @map("space_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @db.Text // admin|editor|viewer（CHECK）
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, userId])
+  @@index([userId], map: "space_members_user_idx")
+  @@map("space_members")
+}
+
+// ============ 页面与权限例外 ============
+
+model Page {
+  id                     String    @id @db.Uuid
+  spaceId                String    @map("space_id") @db.Uuid
+  parentId               String?   @map("parent_id") @db.Uuid
+  type                   String    @db.Text // note|file|webclip（CHECK）
+  title                  String    @db.Text
+  status                 String    @default("draft") @db.Text // draft|published|archived（CHECK）
+  publicState            String    @default("private") @map("public_state") @db.Text // private|pending|public|rejected（CHECK）
+  publicApprovedBy       String?   @map("public_approved_by") @db.Uuid
+  publicApprovedAt       DateTime? @map("public_approved_at") @db.Timestamptz(6)
+  publicApprovedRevision Int?      @map("public_approved_revision")
+  publicContentHash      String?   @map("public_content_hash") @db.Text
+  slug                   String?   @db.Text // citext；(space_id,slug) 部分唯一在迁移
+  indexVersion           Int       @default(1) @map("index_version")
+  indexedRevision        Int?      @map("indexed_revision")
+  indexedContentHash     String?   @map("indexed_content_hash") @db.Char(64)
+  content                Json      @default("{}") @db.JsonB
+  revision               Int       @default(1)
+  syncSeq                BigInt    @default(0) @map("sync_seq")
+  position               Float     @default(0) @db.DoublePrecision
+  createdBy              String    @map("created_by") @db.Uuid
+  updatedBy              String    @map("updated_by") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  space          Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parent         Page?  @relation("PageTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children       Page[] @relation("PageTree")
+  creator        User   @relation("PageCreator", fields: [createdBy], references: [id])
+  updater        User   @relation("PageUpdater", fields: [updatedBy], references: [id])
+  publicApprover User?  @relation("PagePublicApprover", fields: [publicApprovedBy], references: [id])
+
+  acl          PageAcl[]
+  objects      PageObject[]
+  jobs         IngestionJob[]
+  chunks       Chunk[]
+  citations    MessageCitation[]
+  chatSessions ChatSession[]
+  vector       PageVector?
+  edgesOut     PageEdge[]        @relation("EdgeSrc")
+  edgesIn      PageEdge[]        @relation("EdgeDst")
+
+  knowledgeEvidence  KnowledgeEvidence[]
+  knowledgeRunPages  KnowledgeRunPage[]
+  knowledgeDirtyPage KnowledgeDirtyPage?
+
+  kgTopicDocs       KgTopicDoc[]
+  kgTopicDirtyPage  KgTopicDirtyPage?
+
+  @@index([spaceId, parentId, position])
+  @@index([spaceId, syncSeq], map: "pages_sync_seq_idx")
+  @@map("pages")
+}
+
+// 离线同步删除墓碑（M2-A A.5）：page_id 无 FK —— 硬 purge 删页后墓碑仍需保留 ≥30 天。
+model PageTombstone {
+  pageId     String   @id @map("page_id") @db.Uuid
+  spaceId    String   @map("space_id") @db.Uuid
+  seq        BigInt
+  deletedAt  DateTime @map("deleted_at") @db.Timestamptz(6)
+  purgeAfter DateTime @map("purge_after") @db.Timestamptz(6)
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId, seq], map: "page_tombstones_space_seq_idx")
+  @@index([purgeAfter], map: "page_tombstones_purge_idx")
+  @@map("page_tombstones")
+}
+
+// ============ 知识图谱 ============
+
+model PageVector {
+  pageId       String                      @id @map("page_id") @db.Uuid
+  indexVersion Int                         @map("index_version")
+  embedModel   String                      @map("embed_model") @db.Text
+  embedding    Unsupported("vector(1024)")
+  keywords     String[]                    @default([])
+  updatedAt    DateTime                    @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@map("page_vectors")
+}
+
+model PageEdge {
+  id         String   @id @db.Uuid
+  srcPageId  String   @map("src_page_id") @db.Uuid
+  dstPageId  String   @map("dst_page_id") @db.Uuid
+  kind       String   @db.Text // link|semantic|topic（CHECK）
+  tier       String   @default("candidate") @db.Text // candidate|direct|cross_level|indirect（CHECK，K1 只回填 candidate）
+  via        String[] @default([]) // 命中的共享话题名（可解释、可复算）
+  weight     Float
+  evidence   Json     @default("{}") @db.JsonB
+  computedAt DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  src Page @relation("EdgeSrc", fields: [srcPageId], references: [id], onDelete: Cascade)
+  dst Page @relation("EdgeDst", fields: [dstPageId], references: [id], onDelete: Cascade)
+
+  @@unique([srcPageId, dstPageId, kind])
+  @@index([srcPageId], map: "page_edges_src_idx")
+  @@index([dstPageId], map: "page_edges_dst_idx")
+  @@index([tier, kind], map: "page_edges_tier_idx")
+  @@map("page_edges")
+}
+
+// ============ L1 话题层（K1 建表，K3/K4 才开始写入） ============
+
+model KgTopic {
+  id             String                      @id @db.Uuid
+  spaceId        String                      @map("space_id") @db.Uuid
+  name           String                      @db.Text
+  normalizedName String                      @map("normalized_name") @db.Text
+  level          String                      @db.Text // 需求|方案|实现|器件|参数（CHECK）
+  kind           String                      @default("concept") @db.Text
+  description    String                      @default("") @db.Text
+  aliases        String[]                    @default([])
+  docCount       Int                         @default(0) @map("doc_count")
+  embedModel     String?                     @map("embed_model") @db.Text
+  embedding      Unsupported("vector(1024)")?
+  status         String                      @default("active") @db.Text // active|merged|archived（CHECK）
+  mergedInto     String?                     @map("merged_into") @db.Uuid
+  mergeRejected  Json                         @default("[]") @map("merge_rejected") @db.JsonB // 人工否决过的对端 id，重算不再提同一对
+  createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                    @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  space       Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  mergeTarget KgTopic?      @relation("KgTopicMerge", fields: [mergedInto], references: [id], onDelete: SetNull)
+  mergedFrom  KgTopic[]     @relation("KgTopicMerge")
+  docs        KgTopicDoc[]
+  edgesOut    KgTopicEdge[] @relation("TopicEdgeSrc")
+  edgesIn     KgTopicEdge[] @relation("TopicEdgeDst")
+
+  // (space_id, normalized_name, level) 的唯一是**部分**索引（WHERE status='active'），Prisma 表达不了，见迁移
+  @@index([spaceId, status, docCount], map: "kg_topics_space_idx")
+  @@index([mergedInto], map: "kg_topics_merged_idx")
+  @@map("kg_topics")
+}
+
+model KgTopicDoc {
+  topicId   String   @map("topic_id") @db.Uuid
+  pageId    String   @map("page_id") @db.Uuid
+  core      Boolean  @default(false)
+  mentions  Int      @default(1)
+  chunkIds  String[] @default([]) @map("chunk_ids") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  topic KgTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  page  Page    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([topicId, pageId])
+  @@index([pageId], map: "kg_topic_docs_page_idx")
+  @@map("kg_topic_docs")
+}
+
+model KgTopicEdge {
+  id          String   @id @db.Uuid
+  spaceId     String   @map("space_id") @db.Uuid
+  srcTopicId  String   @map("src_topic_id") @db.Uuid
+  dstTopicId  String   @map("dst_topic_id") @db.Uuid
+  kind        String   @db.Text // cooccur|normalized|link（CHECK）
+  weight      Float
+  via         String[] @default([])
+  supportDocs String[] @default([]) @map("support_docs") @db.Uuid // 边级可见性桥（GIN）
+  evidence    Json     @default("{}") @db.JsonB
+  computedAt  DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  space Space   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  src   KgTopic @relation("TopicEdgeSrc", fields: [srcTopicId], references: [id], onDelete: Cascade)
+  dst   KgTopic @relation("TopicEdgeDst", fields: [dstTopicId], references: [id], onDelete: Cascade)
+
+  @@index([srcTopicId], map: "kg_topic_edges_src_idx")
+  @@index([dstTopicId], map: "kg_topic_edges_dst_idx")
+  @@map("kg_topic_edges")
+}
+
+model KgTopicDirtyPage {
+  pageId        String    @id @map("page_id") @db.Uuid
+  spaceId       String    @map("space_id") @db.Uuid
+  pageRevision  Int       @map("page_revision")
+  indexVersion  Int       @map("index_version")
+  contentHash   String    @map("content_hash") @db.Char(64)
+  reason        String    @db.Text
+  dirtyAt       DateTime  @default(now()) @map("dirty_at") @db.Timestamptz(6)
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+
+  page  Page  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId, dirtyAt, pageId], map: "kg_topic_dirty_pages_space_idx")
+  @@map("kg_topic_dirty_pages")
+}
+
+// ============ 知识点图谱（独立于文档图谱） ============
+
+model KnowledgeOntology {
+  id            String   @id @db.Uuid
+  spaceId       String   @map("space_id") @db.Uuid
+  version       Int
+  status        String   @default("draft") @db.Text
+  types         Json     @db.JsonB
+  relationTypes Json     @map("relation_types") @db.JsonB
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  runs KnowledgeGraphRun[]
+  publications KnowledgeGraphPublication[]
+
+  @@unique([spaceId, version])
+  @@index([spaceId, status, version])
+  @@map("knowledge_ontologies")
+}
+
+model KnowledgeGraphRun {
+  id               String    @id @db.Uuid
+  spaceId          String    @map("space_id") @db.Uuid
+  ontologyId       String    @map("ontology_id") @db.Uuid
+  baseRunId        String?   @map("base_run_id") @db.Uuid
+  status           String    @default("queued") @db.Text // queued|running|published|failed|superseded
+  trigger          String    @default("manual") @db.Text // manual|index|restore
+  baseGeneration   BigInt    @map("base_generation")
+  leaseToken       String?   @map("lease_token") @db.Uuid
+  leaseUntil       DateTime? @map("lease_until") @db.Timestamptz(6)
+  heartbeatAt      DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+  extractorVersion String    @map("extractor_version") @db.Text
+  modelProviderId  String?   @map("model_provider_id") @db.Uuid
+  modelName        String?   @map("model_name") @db.Text
+  promptVersion    String    @map("prompt_version") @db.Text
+  schemaVersion    String    @map("schema_version") @db.Text
+  stats            Json      @default("{}") @db.JsonB
+  errorMessage     String?   @map("error_message") @db.Text
+  startedAt        DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt       DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  space          Space                      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  ontology       KnowledgeOntology           @relation(fields: [ontologyId], references: [id], onDelete: Restrict)
+  baseRun        KnowledgeGraphRun?         @relation("KnowledgeRunBase", fields: [baseRunId], references: [id], onDelete: SetNull)
+  derivedRuns    KnowledgeGraphRun[]        @relation("KnowledgeRunBase")
+  pages          KnowledgeRunPage[]
+  evidence       KnowledgeEvidence[]
+  relations      KnowledgeRelation[]
+  nodesCreated   KnowledgeNode[]            @relation("KnowledgeNodeCreatedRun")
+  nodes          KnowledgeNode[]            @relation("KnowledgeNodeRun")
+  aliasesCreated KnowledgeNodeAlias[]       @relation("KnowledgeAliasCreatedRun")
+  nodeReviews     KnowledgeNodeReview[]
+  relationReviews KnowledgeRelationReview[]
+  publication    KnowledgeGraphPublication?
+
+  @@index([spaceId, status, createdAt])
+  @@map("knowledge_graph_runs")
+}
+
+model KnowledgeGraphPublication {
+  spaceId          String   @id @map("space_id") @db.Uuid
+  activeRunId      String?  @unique @map("active_run_id") @db.Uuid
+  activeOntologyId String   @map("active_ontology_id") @db.Uuid
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  space          Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  activeRun      KnowledgeGraphRun? @relation(fields: [activeRunId], references: [id], onDelete: SetNull)
+  activeOntology KnowledgeOntology   @relation(fields: [activeOntologyId], references: [id], onDelete: Restrict)
+
+  @@map("knowledge_graph_publications")
+}
+
+model KnowledgeNode {
+  id             String                       @id @db.Uuid
+  runId          String                       @map("run_id") @db.Uuid
+  spaceId        String                       @map("space_id") @db.Uuid
+  type           String                       @db.Text // concept|entity|method|component|parameter|conclusion
+  name           String                       @db.Text
+  normalizedName String                       @map("normalized_name") @db.Text
+  sense          String                       @default("") @db.Text
+  description    String                       @default("") @db.Text
+  createdInRunId String?                      @map("created_in_run_id") @db.Uuid
+  embedding      Unsupported("vector(1024)")?
+  embedModel     String?                      @map("embed_model") @db.Text
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                     @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  space        Space                @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  run          KnowledgeGraphRun     @relation("KnowledgeNodeRun", fields: [runId], references: [id], onDelete: Cascade)
+  createdInRun KnowledgeGraphRun?  @relation("KnowledgeNodeCreatedRun", fields: [createdInRunId], references: [id], onDelete: SetNull)
+  reviews      KnowledgeNodeReview[]
+  aliases      KnowledgeNodeAlias[]
+  evidence     KnowledgeEvidence[]
+  relationsOut KnowledgeRelation[]  @relation("KnowledgeRelationSrc")
+  relationsIn  KnowledgeRelation[]  @relation("KnowledgeRelationDst")
+
+  @@unique([id, runId])
+  @@unique([runId, spaceId, type, normalizedName, sense])
+  @@index([runId, spaceId, type, normalizedName])
+  @@map("knowledge_nodes")
+}
+
+model KnowledgeNodeAlias {
+  id              String   @id @db.Uuid
+  nodeId          String   @map("node_id") @db.Uuid
+  alias           String   @db.Text
+  normalizedAlias String   @map("normalized_alias") @db.Text
+  status          String   @default("active") @db.Text // active|pending|rejected
+  createdInRunId  String?  @map("created_in_run_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  node         KnowledgeNode     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  createdInRun KnowledgeGraphRun? @relation("KnowledgeAliasCreatedRun", fields: [createdInRunId], references: [id], onDelete: SetNull)
+
+  @@unique([nodeId, normalizedAlias])
+  @@index([normalizedAlias])
+  @@map("knowledge_node_aliases")
+}
+
+model KnowledgeNodeReview {
+  nodeId     String    @map("node_id") @db.Uuid
+  runId      String    @map("run_id") @db.Uuid
+  status     String    @default("pending") @db.Text // pending|confirmed|rejected
+  reviewedBy String?   @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  note       String?   @db.Text
+
+  node KnowledgeNode    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  run  KnowledgeGraphRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([nodeId, runId])
+  @@map("knowledge_node_reviews")
+}
+
+model KnowledgeEvidence {
+  id           String   @id @db.Uuid
+  runId        String   @map("run_id") @db.Uuid
+  nodeId       String   @map("node_id") @db.Uuid
+  pageId       String   @map("page_id") @db.Uuid
+  chunkId      String?  @map("chunk_id") @db.Uuid
+  pageRevision Int      @map("page_revision")
+  indexVersion Int      @map("index_version")
+  contentHash  String   @map("content_hash") @db.Char(64)
+  quote        String   @db.Text
+  quoteHash    String   @map("quote_hash") @db.Char(64)
+  startOffset  Int      @map("start_offset")
+  endOffset    Int      @map("end_offset")
+  anchor       Json     @default("{}") @db.JsonB
+  confidence   Float
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  run      KnowledgeGraphRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  node     KnowledgeNode               @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  page     Page                        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  chunk    Chunk?                      @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  srcLinks KnowledgeRelationEvidence[] @relation("KnowledgeEvidenceSrc")
+  dstLinks KnowledgeRelationEvidence[] @relation("KnowledgeEvidenceDst")
+
+  @@unique([runId, nodeId, pageId, quoteHash, startOffset])
+  @@index([runId, nodeId, pageId, id])
+  @@index([runId, pageId])
+  @@index([pageId, indexVersion])
+  @@map("knowledge_evidence")
+}
+
+model KnowledgeRelation {
+  id          String   @id @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  spaceId     String   @map("space_id") @db.Uuid
+  srcNodeId   String   @map("src_node_id") @db.Uuid
+  dstNodeId   String   @map("dst_node_id") @db.Uuid
+  type        String   @db.Text
+  relationKey String   @map("relation_key") @db.Char(64)
+  confidence  Float
+  value       String?  @db.Text
+  unit        String?  @db.Text
+  condition   String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  run      KnowledgeGraphRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  space    Space                       @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  srcNode  KnowledgeNode               @relation("KnowledgeRelationSrc", fields: [srcNodeId], references: [id], onDelete: Cascade)
+  dstNode  KnowledgeNode               @relation("KnowledgeRelationDst", fields: [dstNodeId], references: [id], onDelete: Cascade)
+  evidence KnowledgeRelationEvidence[]
+
+  @@unique([runId, relationKey])
+  @@index([runId, confidence, id])
+  @@index([runId, srcNodeId])
+  @@index([runId, dstNodeId])
+  @@map("knowledge_relations")
+}
+
+model KnowledgeRelationEvidence {
+  id            String @id @db.Uuid
+  relationId    String @map("relation_id") @db.Uuid
+  srcEvidenceId String @map("src_evidence_id") @db.Uuid
+  dstEvidenceId String @map("dst_evidence_id") @db.Uuid
+  quote         String @db.Text
+  quoteHash     String @map("quote_hash") @db.Char(64)
+  startOffset   Int    @map("start_offset")
+  endOffset     Int    @map("end_offset")
+
+  relation    KnowledgeRelation @relation(fields: [relationId], references: [id], onDelete: Cascade)
+  srcEvidence KnowledgeEvidence @relation("KnowledgeEvidenceSrc", fields: [srcEvidenceId], references: [id], onDelete: Cascade)
+  dstEvidence KnowledgeEvidence @relation("KnowledgeEvidenceDst", fields: [dstEvidenceId], references: [id], onDelete: Cascade)
+
+  @@unique([relationId, srcEvidenceId, dstEvidenceId])
+  @@map("knowledge_relation_evidence")
+}
+
+model KnowledgeRelationReview {
+  relationKey String    @map("relation_key") @db.Char(64)
+  runId       String    @map("run_id") @db.Uuid
+  status      String    @default("pending") @db.Text // pending|confirmed|rejected
+  reviewedBy  String?   @map("reviewed_by") @db.Uuid
+  reviewedAt  DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  note        String?   @db.Text
+
+  run KnowledgeGraphRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([relationKey, runId])
+  @@map("knowledge_relation_reviews")
+}
+
+model KnowledgeRunPage {
+  runId          String   @map("run_id") @db.Uuid
+  pageId         String   @map("page_id") @db.Uuid
+  pageRevision   Int      @map("page_revision")
+  indexVersion   Int      @map("index_version")
+  contentHash    String   @map("content_hash") @db.Char(64)
+  status         String   @default("pending") @db.Text // pending|extracting|extracted|skipped|removed|failed
+  selectedChunks Int      @default(0) @map("selected_chunks")
+  tokenBudget    Int      @default(0) @map("token_budget")
+  errorMessage   String?   @map("error_message") @db.Text
+  retryDeferredAt DateTime? @map("retry_deferred_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  run  KnowledgeGraphRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  page Page              @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([runId, pageId])
+  @@index([runId, status, pageId])
+  @@map("knowledge_run_pages")
+}
+
+model KnowledgeDirtyPage {
+  pageId       String   @id @map("page_id") @db.Uuid
+  spaceId      String   @map("space_id") @db.Uuid
+  pageRevision Int      @map("page_revision")
+  indexVersion Int      @map("index_version")
+  contentHash  String   @map("content_hash") @db.Char(64)
+  reason       String   @db.Text
+  attempts     Int      @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  dirtyAt      DateTime @default(now()) @map("dirty_at") @db.Timestamptz(6)
+
+  page  Page  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@index([spaceId, dirtyAt, pageId])
+  @@map("knowledge_dirty_pages")
+}
+
+model PageAcl {
+  pageId    String   @map("page_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  level     String   @db.Text // viewer|editor|none（CHECK）
+  grantedBy String   @map("granted_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  page    Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user    User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  granter User @relation("AclGranter", fields: [grantedBy], references: [id])
+
+  @@id([pageId, userId])
+  @@index([userId], map: "page_acl_user_idx")
+  @@map("page_acl")
+}
+
+// ============ 文件与对象 ============
+
+model Object {
+  id         String   @id @db.Uuid
+  sha256     String   @unique @db.Text
+  mime       String   @db.Text
+  size       BigInt
+  storageKey String   @unique @map("storage_key") @db.Text
+  kind       String   @default("attachment") @db.Text // attachment|snapshot|preview|source（CHECK）
+  createdBy  String?  @map("created_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  creator User?          @relation(fields: [createdBy], references: [id])
+  pages   PageObject[]
+  jobs    IngestionJob[]
+  ocr     ObjectOcr[]
+
+  @@map("objects")
+}
+
+model PageObject {
+  pageId    String   @map("page_id") @db.Uuid
+  objectId  String   @map("object_id") @db.Uuid
+  role      String   @db.Text // attachment|preview|source|snapshot（CHECK）
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  page   Page   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  object Object @relation(fields: [objectId], references: [id], onDelete: Restrict)
+
+  @@id([pageId, objectId, role])
+  @@map("page_objects")
+}
+
+/// 图片对象的识别文本（纯图页 OCR）。按对象而非页面存储：内容寻址的同一张图跨页只识别一次。
+/// engine 进主键，换识别器口径时旧行保留，未识别自然成立。
+model ObjectOcr {
+  objectId  String   @map("object_id") @db.Uuid
+  engine    String   @db.Text // 如 rapidocr-1.3.24-inline
+  text      String   @default("") @db.Text
+  chars     Int      @default(0)
+  status    String   @db.Text // ok|empty|error（CHECK）
+  note      String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  object Object @relation(fields: [objectId], references: [id], onDelete: Cascade)
+
+  @@id([objectId, engine])
+  @@map("object_ocr")
+}
+
+// ============ 预签名分片直传（M2-A A.4） ============
+
+// user_id/space_id/parent_id/page_id 为标量列 + 迁移内 DB 级 FK；
+// (user_id,idempotency_key) 部分唯一索引仅存 SQL（Prisma 无法表达 WHERE）。
+model UploadSession {
+  id             String    @id @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  spaceId        String    @map("space_id") @db.Uuid
+  parentId       String?   @map("parent_id") @db.Uuid
+  filename       String    @db.Text
+  mime           String    @db.Text
+  size           BigInt
+  sha256         String    @db.Text
+  description    String?   @db.Text
+  mode           String    @db.Text // single|multipart（CHECK）
+  objectKey      String    @map("object_key") @db.Text
+  partSize       Int       @map("part_size")
+  totalParts     Int       @map("total_parts")
+  minioUploadId  String?   @map("minio_upload_id") @db.Text
+  status         String    @default("init") @db.Text // init|completing|completed|aborted|expired（CHECK）
+  completingAt   DateTime? @map("completing_at") @db.Timestamptz(6)
+  pageId         String?   @map("page_id") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  idempotencyKey String?   @map("idempotency_key") @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  parts UploadPart[]
+
+  @@index([status, expiresAt])
+  @@index([status, completingAt])
+  @@map("upload_sessions")
+}
+
+model UploadPart {
+  sessionId   String    @map("session_id") @db.Uuid
+  partNumber  Int       @map("part_number")
+  etag        String?   @db.Text
+  status      String    @default("pending") @db.Text // pending|confirmed（CHECK）
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+
+  session UploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, partNumber])
+  @@map("upload_parts")
+}
+
+// ============ 解析与索引 ============
+
+model IngestionJob {
+  id           String    @id @db.Uuid
+  pageId       String    @map("page_id") @db.Uuid
+  objectId     String?   @map("object_id") @db.Uuid
+  kind         String    @db.Text // upload|clip|crawl|note|rebuild（CHECK）
+  status       String    @default("queued") @db.Text // 见 CHECK
+  parser       String?   @db.Text
+  attempts     Int       @default(0)
+  errorCode    String?   @map("error_code") @db.Text
+  errorMessage String?   @map("error_message") @db.Text
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  page   Page    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  object Object? @relation(fields: [objectId], references: [id])
+
+  @@index([status, createdAt])
+  @@map("ingestion_jobs")
+}
+
+model Chunk {
+  id           String                       @id @db.Uuid
+  pageId       String                       @map("page_id") @db.Uuid
+  ordinal      Int
+  indexVersion Int                          @default(1) @map("index_version")
+  title        String                       @default("") @db.Text
+  headingPath  String                       @default("") @map("heading_path") @db.Text
+  text         String                       @db.Text
+  tokenCount   Int                          @map("token_count")
+  anchor       Json                         @default("{}") @db.JsonB
+  embedding    Unsupported("vector(1024)")?
+  embedModel   String?                      @map("embed_model") @db.Text
+  tsv          Unsupported("tsvector")?
+  /** ColBERT/STS 文档 token（float16-le），用于 STS 召回路；未编码为 NULL。 */
+  stsTokens    Bytes?                       @map("sts_tokens")
+  stsTokenCount Int?                        @map("sts_token_count")
+  createdAt    DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  page              Page                @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  citations         MessageCitation[]
+  knowledgeEvidence KnowledgeEvidence[]
+
+  @@unique([pageId, ordinal, indexVersion])
+  @@index([pageId, indexVersion])
+  @@map("chunks")
+}
+
+// ============ AI 问答 ============
+
+model ChatSession {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  scope     Json     @default("{}") @db.JsonB
+  pageId    String?  @map("page_id") @db.Uuid
+  title     String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page     Page?         @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  messages ChatMessage[]
+
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id        String   @id @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @db.Text // user|assistant|system（CHECK）
+  content   String   @db.Text
+  model     String?  @db.Text
+  tokenIn   Int?     @map("token_in")
+  tokenOut  Int?     @map("token_out")
+  // A.3 SSE 续传：client_request_id 部分唯一索引 (user_id, client_request_id) WHERE NOT NULL
+  // 仅在迁移 SQL（Prisma 无法表达 WHERE）；assistant_id 为用户行预生成的回答消息 id。
+  clientRequestId String?   @map("client_request_id") @db.Uuid
+  streamId        String?   @map("stream_id") @db.Uuid
+  assistantId     String?   @map("assistant_id") @db.Uuid
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session   ChatSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  citations MessageCitation[]
+
+  @@index([sessionId, createdAt])
+  @@index([streamId])
+  @@map("chat_messages")
+}
+
+model MessageCitation {
+  id           String   @id @db.Uuid
+  messageId    String   @map("message_id") @db.Uuid
+  chunkId      String?  @map("chunk_id") @db.Uuid
+  pageId       String?  @map("page_id") @db.Uuid
+  ordinal      Int?
+  indexVersion Int?     @map("index_version")
+  status       String   @default("ok") @db.Text // ok|stale|page_deleted（CHECK）
+  anchor       Json?    @db.JsonB
+  snippet      String?  @db.Text
+  rank         Int?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  chunk   Chunk?      @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+  page    Page?       @relation(fields: [pageId], references: [id], onDelete: SetNull)
+
+  @@index([messageId])
+  @@index([pageId], map: "message_citations_page_idx")
+  @@map("message_citations")
+}
+
+// ============ 治理：审批与模型 ============
+
+model Approval {
+  id          String    @id @db.Uuid
+  type        String    @db.Text // cloud_model|public_release|visitor_signup|share_link（CHECK）
+  targetType  String    @map("target_type") @db.Text // space|page|user（CHECK）
+  targetId    String?   @map("target_id") @db.Uuid
+  requestedBy String    @map("requested_by") @db.Uuid
+  status      String    @default("pending") @db.Text // pending|approved|rejected|expired|cancelled|revoked（CHECK）
+  payload     Json      @default("{}") @db.JsonB
+  comment     String?   @db.Text
+  decidedBy   String?   @map("decided_by") @db.Uuid
+  decidedAt   DateTime? @map("decided_at") @db.Timestamptz(6)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  requester User  @relation("ApprovalRequester", fields: [requestedBy], references: [id])
+  decider   User? @relation("ApprovalDecider", fields: [decidedBy], references: [id])
+
+  @@index([status, type, createdAt])
+  @@index([targetType, targetId])
+  @@map("approvals")
+}
+
+model ModelProvider {
+  id         String   @id @db.Uuid
+  name       String   @unique @db.Text
+  kind       String   @db.Text // chat|embedding|rerank（CHECK）
+  baseUrl    String   @map("base_url") @db.Text
+  apiKeyEnc  String?  @map("api_key_enc") @db.Text
+  models     Json     @default("[]") @db.JsonB
+  // 服务端唯一写入：{models, canonicalBaseUrl, canonicalConfirmed, fetchedAt, lastProbeError?, overrides}
+  discovered Json     @default("{}") @db.JsonB
+  enabled    Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  routes ModelRoute[]
+
+  @@map("model_providers")
+}
+
+model ModelRoute {
+  id         String   @id @db.Uuid
+  scopeType  String   @map("scope_type") @db.Text // global|env|space（CHECK）
+  scopeId    String   @default("") @map("scope_id") @db.Text // space 作用域存 space.id 文本，global/env 存空串/环境名
+  purpose    String   @db.Text // chat|assist|embedding|rerank|organize（CHECK）
+  providerId String   @map("provider_id") @db.Uuid
+  model      String   @db.Text
+  params     Json     @default("{}") @db.JsonB
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  provider ModelProvider @relation(fields: [providerId], references: [id])
+
+  @@unique([scopeType, scopeId, purpose])
+  @@map("model_routes")
+}
+
+// ============ 通知 / 系统参数 / 备份 ============
+
+model Notification {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String    @db.Text
+  payload   Json      @default("{}") @db.JsonB
+  readAt    DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model SystemSetting {
+  key       String   @id @db.Text
+  value     Json     @db.JsonB
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  updater User? @relation(fields: [updatedBy], references: [id])
+
+  @@map("system_settings")
+}
+
+model Backup {
+  id           String    @id @db.Uuid
+  kind         String    @db.Text // manual|scheduled|pre_upgrade（CHECK）
+  status       String    @default("running") @db.Text // running|success|failed（CHECK）
+  manifest     Json      @default("{}") @db.JsonB
+  storagePath  String?   @map("storage_path") @db.Text
+  errorMessage String?   @map("error_message") @db.Text
+  createdBy    String?   @map("created_by") @db.Uuid
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  creator User? @relation(fields: [createdBy], references: [id])
+
+  @@map("backups")
+}
+
+// M2-A A.6：推送设备登记。user/deviceSession 为标量列 + DB FK（CASCADE），不建 Prisma 关系。
+model PushDevice {
+  id              String   @id @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  deviceId        String   @map("device_id") @db.VarChar(120)
+  deviceSessionId String?  @map("device_session_id") @db.Uuid
+  platform        String   @db.VarChar(32)
+  tokenHash       String   @map("token_hash") @db.VarChar(64)
+  tokenEncrypted  String   @map("token_encrypted") @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt      DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+
+  @@unique([userId, deviceId], map: "push_devices_user_device_uidx")
+  @@unique([userId, tokenHash], map: "push_devices_user_token_uidx")
+  @@index([deviceSessionId], map: "push_devices_session_idx")
+  @@map("push_devices")
+}

@@ -1,0 +1,122 @@
+:root {
+  --text: #1F2328;
+  --muted: #57606A;
+  --link: #0969DA;
+  --code-bg: #F6F8FA;
+  --border: #D0D7DE;
+}
+
+[data-theme="dark"] {
+  --text: #E5E7EB;
+  --muted: #9DA7B3;
+  --link: #58A6FF;
+  --code-bg: #1F242B;
+  --border: #30363D;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
+  padding: 12px 16px 28px;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+#content { min-height: 100%; }
+
+h1, h2, h3, h4, h5, h6 {
+  margin: 1.2em 0 0.5em;
+  line-height: 1.3;
+  font-weight: 600;
+}
+h1 { font-size: 1.6em; }
+h2 { font-size: 1.35em; }
+h3 { font-size: 1.18em; }
+h4, h5, h6 { font-size: 1.05em; }
+h1:first-child, h2:first-child, p:first-child { margin-top: 0; }
+
+p { margin: 0.6em 0; }
+a { color: var(--link); text-decoration: underline; }
+strong { font-weight: 600; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+
+ul, ol { padding-left: 1.5em; margin: 0.6em 0; }
+li { margin: 0.25em 0; }
+
+blockquote {
+  margin: 0.8em 0;
+  padding: 0.1em 0 0.1em 1em;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.12em 0.35em;
+}
+
+pre {
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.86em;
+  line-height: 1.5;
+}
+
+table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.8em 0;
+  max-width: 100%;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+th { background: var(--code-bg); font-weight: 600; }
+
+img { max-width: 100%; height: auto; }
+
+.mermaid-block {
+  margin: 1em 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.mermaid-block svg { max-width: 100%; height: auto; }
+.mermaid-src { display: none; }
+.mermaid-error { margin: 0; }
+.mermaid-msg {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.katex { font-size: 1.05em; }
+.katex-display {
+  margin: 0.8em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+.katex-error { color: #CF222E; }

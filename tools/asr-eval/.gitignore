@@ -1,0 +1,4 @@
+# 样本音频与转写结果属用户语料，不入 git；权重体积大且可从 hf-mirror 重建（见 download-models.sh）
+samples/
+results/
+models/

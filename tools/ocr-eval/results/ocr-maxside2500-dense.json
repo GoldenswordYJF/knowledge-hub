@@ -1,0 +1,63 @@
+{
+ "max_side": 2500,
+ "reports": [
+  {
+   "engine": "rapidocr-onnxruntime",
+   "init_ms": 269,
+   "max_side": 2500,
+   "rows": [
+    {
+     "file": "C_screenshot.png",
+     "src_px": [
+      1018,
+      1977
+     ],
+     "ocr_px": [
+      1018,
+      1977
+     ],
+     "latency_ms": 3031,
+     "peak_rss_mb": 546,
+     "lines": 193,
+     "chars": 1425,
+     "mean_conf": 0.951,
+     "text": "src/\n61件\n include/\n59件\nwww/\nconfigs/\n9件\n2件\nKconfig 机然配\ntest/\n62 · 1.6 MB\n单元/契约自\n init-ifupdown/\napp/\n测：62 件,\n1件\nPS应用源码真\n网卡 interfaces\n主路\n身;Makefile=\n宿主自测入口\nrootfsconfigs/\ntools/\n4件\n1件 -4.7 KB\nrootfs 包继择\nfwverify验签小\nconfigs/\nI具\n工程配置\nsystemd-conf/\n1件\ntmp/\nwired.network\n7件-14.1 KB\n临时产物\nbusybox/\n1件\nconfig/\ninetd.conf\n0件·0B\n空目录（预备）\nxil/\n8件·62.3 KB\ndata/\nscripts/\nXSCT 缓存\n2件\n0件·0B\nsrc/\nmdd/tcl\n空目录(预备）\nhw-\n61件\nmyPLTOP_v1_0/\ndescription/\n/sanp\nXSA解出的硬件\nPL 项层驱动\n描述\nsrc/\nproject-spec/\n include/\n4件\n59件\n驱动 c/h\nconf/\n3件\nlayer/bsp conf\nwww/\n9件\nfiles/\nclockmaster/\nps/app镜像：\nclockmaster.bb\n/sdde-sadipa\n195共同文件逐\n取材 files/\nboot/\n字一数\n0件\nboot.cmd.tm /\nboot.scr\ntest/\n62  - 1.6 MB\n镜像自测（同\nps/app/test)\ntools/\n1 件 -4.7 KB\n镜像fwverify\nfles/\nmetaxilinx-\nuboot-device-\n1件\nrecipes-bsp/\ntools/\ntree/\nsystem-\nstpsasn\nfiles/\n3件\ndevice-tree/\nplts-core /\nsystem-user\nmeta-user/\ndtsi\n用户 recipe 层\nrecipes-bsp/\nfiles/\n2件\nu-boot/\nbsp.cfg /\nplatform-top.h\n/xuxxnug\n2件\nrecipes-kemel/\nbsp.cfg +\nlinux/\nlp83867-\nsfd.patch\nfiles/\nrecipes-\n3件\nzynq-plts/\nzynq_plts.c内\n/sa(npow\n核模块\nfles/\n1件\nrecipes-\nntp/\nAuodns\nDEF-54 闽秒补\ndevice-tree/\n15件\nplnx_workspace/\ndevice-tree/\nmss/ xsa/ pcw\n/ pl dtsi\nyocto/\n15,286 件\n60.0 MB\n上游 Yocto\nlayer（只读餐\n考)\nclockmaster/\nPetalinux 工程\nlinux/\n24件 - 350.6\nhw_w31/\nMB\nimages/\n1 件 - 471.9 KB\n运行侧工件：\nV3.1 XSA 硬件交\n工件目录\n image.ub /\n接包\nBOOT.BIN /\nrootfs / dtb\nbuild/\nccache/\n240,739 件\n52.4 GB\n0件·0B\n编译缓存\n构建中间产物\npetalinux/\ntmp/\nps/\n1件-810B\n3件-1.7KB\n临时产物\n工具链缓存配置\nscripts/\n117件-1.4 MB\nps/*.log\n_rollback_pre_ul1_rq/\n仓级闸门/部署\n9件·90.0KB\n4件·9.7MB\n/变异自测脚本\nps/根构建日志\n改动前回滚备份\n9件\nClockMaster/\npl/\n110 件 - 7.3 MB \nPL侧RTL/约束\n/仿真\ndocs/\n0件·0B\n文档(当前空）"
+    },
+    {
+     "file": "D_scan_p4.png",
+     "src_px": [
+      3308,
+      2245
+     ],
+     "ocr_px": [
+      2500,
+      1696
+     ],
+     "latency_ms": 3069,
+     "peak_rss_mb": 819,
+     "lines": 53,
+     "chars": 688,
+     "mean_conf": 0.993,
+     "text": "2020-2021年\nAMR安全控制器获颁SIL（安全完整性等级）认证\n2024年\n成立西安研发分公司\n构建机器觉技术交流平台V社区\n5月，全品类移动机器人累计下线10万台\n2017-2018年\n发布第四代移动机器人构架平台“智能基座”\n连续三年居全球出货量榜首（lnteract\n移动机器人业务服务全球1，500+客户\nAnalysis统计）\n发布高分辨率CCD相机，踏入高端相机\n推出STU创新产品和方案\n2023年\n市场，并实现工业软件自主化\n机器视觉成立工控产品线，发布系列化工\n任全国物流机器人标准工作组秘书处单\n控产品\n确立“让机器更智能，让智能更普惠”的品\n位，引领产业标准化\n发布2.5D计算光学成像产品及系统\n2022年\n牌理念\n推进全球化经营，打造全球化服务网络\nVM4.4持续升级，应用生态快速成长\n2016年\n加快海外分公司建设步伐，业务辐射全球\n获颁中国国际工业博览会最高荣誉-金奖\n基于视控一体战略，发布关节机器人\n成立海康机器人韩国分公司\n扩大视觉应用生态，开启生态合作伙伴3.0\n成立3D产品线，从2D向3D领域迈进\n杭州海康机器人技术有限公司成立\n计划\n基于全新i-Base设计理念，AMR产品\n发布机器人控制系统、智能仓储管\n2019年\n获颁海外IFOY“最佳内部物流”大奖”\n升级量产，市场保有量50,000+\n理系统\n2014-2015年\n发布全向叉取式机器人，引领高位货架\n搬运的无人化发展\n成立机器视觉业务中心\n工业相机市场保有量100万只\n自主研发软&硬件产品\n移动机器人市场保有量超10，000台\n发布干兆网面阵相机\n发布潜伏式移动机器人\n同行智远，共筑智造生态\n产品及解决方案精细化运营，深耕行业\n软硬件双轮驱动，完善产品布局\n6"
+    },
+    {
+     "file": "B_small.png",
+     "src_px": [
+      1280,
+      1467
+     ],
+     "ocr_px": [
+      1280,
+      1467
+     ],
+     "latency_ms": 2475,
+     "peak_rss_mb": 819,
+     "lines": 31,
+     "chars": 681,
+     "mean_conf": 0.961,
+     "text": "任务目标\n以独立于北斗运控系统的第三方视角，利用数字李生技术，在监测评估系统网联监测数据采集\n设备数计划模型基础上，制定相关标准规范，开展PNT监测评估数字乱射辅助支持阮籍的研制\n和建设，形成北斗导航服务性能分析、导航卫星信号强度分析、导航干扰效果分析等数字化防\n震能力，开展北斗功率增强、点波束保障第三方验证，导航干扰排查，监测评估系统第二间断\n监测站点选址等任务的方案筹划与效能分析，实现导航保障和导航对抗效果的可视化呈现\n工作内容及要求\n制定监测评估系统数字化模型标准规范：\n开展PNT监测评估数字李生辅助支持软件的总体设计与系统研发，集成网联监测数据采\n2.\n集设备数字化模型，并开展数字化仿真验证；\n基于数字李生辅助支持软件，开展北斗导航服务性能分析、导航卫星信号强度分析与导\n3.\n航干扰效果分析。\n基于数字李生辅助支持软件，开展面向专项任务的智能筹划，包括北斗功率增强、点波\n束保障、导航干扰排查、监测站点选址等，形成建议方案。\n基于数字李生辅助支持软件，对智能筹划产出的任务方案进行评估分析，具备利用功率\n增强、点波束保障实测数据验证并优化智能模型能力。\n基于数字李生辅助支持软件，对仿真分析结果进行可视化呈现，支持实测数据与仿真数\n6.\n据的综合显示，支持多种类型显示要素的按需组合与定制呈现。\n基本方案\n300字左右\n成果形式\n《国家综合定位导航授时体系建设项目监测评估系统（第一阶段）数字化标准体系规\n范》\n《国家综合定位导航授时体系建设项目监测评估系统（第一阶段）数字化方案》\n国家综合定位导航授时体系建设项目监测评估系统（第一阶段）数字化李生辅助支持软\n件\nI\nPNT监测评估数字仿真相关专利3份"
+    }
+   ]
+  }
+ ]
+}

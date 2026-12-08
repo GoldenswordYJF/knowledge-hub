@@ -1,0 +1,33 @@
+# Spike A：独立 project，避免与共享引擎中其他项目冲突
+# 用法（WSL 内）：docker compose -p kh-spike -f docker-compose.yml up -d --build
+name: kh-spike
+
+services:
+  pg:
+    build:
+      context: ./pg
+      args:
+        HOST_PROXY: ${HOST_PROXY:-http://172.29.64.1:7897}
+    image: kh-spike/pg16-vector-jieba:16
+    container_name: kh-spike-pg
+    restart: unless-stopped
+    # pg_jieba 需 preload 才能配置词典路径等 GUC（分词本身不依赖，但生产应加载）
+    command: ["postgres", "-c", "shared_preload_libraries=pg_jieba"]
+    environment:
+      POSTGRES_USER: kh
+      POSTGRES_PASSWORD: kh_spike_pw
+      POSTGRES_DB: kh
+    ports:
+      - "5432:5432"
+    volumes:
+      - kh_spike_pgdata:/var/lib/postgresql/data
+      - ./pg/init:/docker-entrypoint-initdb.d:ro
+      - ./pg/test:/tests:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kh -d kh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  kh_spike_pgdata:

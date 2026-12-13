@@ -325,6 +325,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .md code { background: var(--surface-2); border-radius: 4px; padding: 1px 5px; font-size: 13px; }
 .md pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 10px; overflow: auto; }
 .md pre code { background: none; color: inherit; padding: 0; }
+/* 公式（KaTeX）：块级横向滚动，行内跟随文字色；引擎未就绪时原文可读可复制。 */
+.md-math-block { margin: 0 0 12px; overflow-x: auto; }
+.md-math-block .katex-display { margin: 6px 0; }
+.md-math-inline .katex { font-size: 1.05em; }
+.md .math-fallback { font-family: ui-monospace, Menlo, Consolas, monospace; }
 /* mermaid 图形：宽图靠横向滚动而不是缩字，降级时保留源码可复制。 */
 .mermaid-box { margin: 0 0 14px; padding: 12px; overflow-x: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
 .mermaid-box svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
@@ -836,3 +841,32 @@ label.m-tab { margin: 0; }
 [data-kh-viewport="mobile"] .kg-list { min-height: 240px; }
 [data-kh-viewport="mobile"] .kg-ontology-row { grid-template-columns: 1fr 1fr 42px auto; }
 [data-kh-viewport="mobile"] .kg-ontology-row input:nth-child(3) { grid-column: 1 / -1; }
+
+/* ---------- 打印 / 导出 PDF ---------- */
+/* 剪藏页「下载 PDF」走浏览器打印：只留标题、来源与正文，隐藏应用外壳。 */
+.clip-print-src { display: none; }
+@media print {
+  @page { margin: 14mm 12mm; }
+  /* 深色主题把 color-scheme 写在 <html> 上，打印时页边距画布会是 #121212，这里强制浅色。 */
+  :root { color-scheme: light !important; }
+  html, body, .wb-page, .wb-main, .reader { background: #fff !important; color: #111; }
+  .topbar, .wb-side, .wb-tree, .wb-tree-splitter, .wb-splitter, .wb-ai,
+  .m-tabbar, .m-upload-status, .search-bar, .toast, .wb-mask, .wb-drawer { display: none !important; }
+  /* 外壳链在屏幕上都是定高/滚动容器；打印时只把 .wb-page 放开不够，
+     Chrome 会把后续页面画成空白（只剩第一页），这里整链强制成自然高度。 */
+  html, body, #root, .wb-root, .wb-page, .wb-main { height: auto !important; min-height: 0 !important; }
+  .wb-page { display: block; overflow: visible; }
+  .wb-main { overflow: visible; }
+  .reader { max-width: none; padding: 0; }
+  .reader-head h1 { color: #111; }
+  .reader-head .btn, .reader-meta { display: none !important; }
+  .clip-print-src { display: block; margin-top: 6px; color: #555; font-size: 12px; word-break: break-all; }
+  .reader-body { border: 0; border-radius: 0; padding: 0; }
+  .reader-body-clip { overflow: visible; }
+  .md-html { padding: 0; overflow: visible; }
+  .md pre { overflow: visible; white-space: pre-wrap; }
+  .md-html table { min-width: 0 !important; }
+  /* 剪藏正文的深底白字、补齐的底色都是内联样式，不按确切配色打印会白纸白字。 */
+  .md-html, .md-html * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  img, pre, table, figure { break-inside: avoid; }
+}

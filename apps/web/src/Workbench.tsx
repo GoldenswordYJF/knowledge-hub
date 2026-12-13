@@ -467,6 +467,35 @@ export function Workbench() {
     applyCrawlResult(await submitCrawl(pendingCrawl.spaceId, pendingCrawl.urls), pendingCrawl.spaceId, true);
   };
 
+  /**
+   * 导出 PDF：交给浏览器打印，「另存为 PDF」的默认文件名取文档标题。
+   * 剪藏正文的图片带 loading="lazy"，打印布局不触发懒加载，视口外的图会打成空白；
+   * 打印前统一改成 eager 并等加载/解码完成（最多 4 秒，失败的图不阻塞）。
+   */
+  const printPdf = async () => {
+    if (!page) return;
+    const imgs = Array.from(document.querySelectorAll<HTMLImageElement>(".reader-body img"));
+    await Promise.race([
+      Promise.all(imgs.map(async (img) => {
+        if (img.loading === "lazy") img.loading = "eager";
+        if (!img.complete) {
+          const loaded = new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          });
+          img.src = img.src;
+          await loaded;
+        }
+        try { await img.decode(); } catch {}
+      })),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+    const prev = document.title;
+    document.title = page.title || "网页剪藏";
+    window.addEventListener("afterprint", () => { document.title = prev; }, { once: true });
+    window.print();
+  };
+
   const save = async () => {
     if (!page) return;
     try {
@@ -716,6 +745,12 @@ export function Workbench() {
                   </>
                 )}
               </div>
+              {page.type === "webclip" && typeof page.content?.url === "string" && (
+                <div className="clip-print-src">
+                  来源：{page.content.url}
+                  {page.content.fetchedAt ? ` · 抓取于 ${fmtTime(page.content.fetchedAt)}` : ""}
+                </div>
+              )}
             </div>
             {sourceObject && !pKind && (
               <a className="btn btn-sm" href={`/pages/${page.id}/objects/${sourceObject.id}/download`}>
@@ -723,9 +758,13 @@ export function Workbench() {
               </a>
             )}
             {snapshot && (
-              <a className="btn btn-sm" href={`/pages/${page.id}/objects/${snapshot.objectId}/download`} title="抓取时的原始网页">
-                下载快照
-              </a>
+              <button
+                className="btn btn-sm"
+                onClick={printPdf}
+                title="打开打印预览，目标选「另存为 PDF」即可保存为 PDF 文件"
+              >
+                下载 PDF
+              </button>
             )}
             {(page.myLevel === "admin" || page.myLevel === "editor") && page.type === "note" && (
               editing ? (
@@ -1239,7 +1278,7 @@ function AiPanel({
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.role === "user" ? "msg-user" : "msg-assistant"}`}>
             <div className="bubble" style={m.error ? { color: "#b42318" } : undefined}>
-              {m.role === "assistant" ? (m.text ? <Markdown text={m.text} /> : "…") : m.text}
+              {m.role === "assistant" ? (m.text ? <Markdown text={m.text} streaming={busy && m.id === messages[messages.length - 1]?.id} /> : "…") : m.text}
             </div>
             {m.degraded && <div className="notice-degraded">{DEGRADED_TEXT[m.degraded] ?? "已降级为知识库检索"}</div>}
             {m.citations?.length ? (

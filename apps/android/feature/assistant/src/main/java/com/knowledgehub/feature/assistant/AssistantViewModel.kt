@@ -3,7 +3,9 @@ package com.knowledgehub.feature.assistant
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.knowledgehub.core.auth.SessionManager
 import com.knowledgehub.core.data.AssistantRepository
+import com.knowledgehub.core.datastore.AppPreferences
 import com.knowledgehub.core.model.Citation
 import com.knowledgehub.core.network.ApiException
 import com.knowledgehub.core.network.KhJson
@@ -46,9 +48,13 @@ data class AssistantUiState(
 @HiltViewModel
 class AssistantViewModel @Inject constructor(
     private val repo: AssistantRepository,
+    prefs: AppPreferences,
+    private val session: SessionManager,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val pageId: String? = savedStateHandle.get<String>("pageId")
+
+    val apiBase: String = prefs.serverBase?.let { AppPreferences.apiBaseOf(it) }.orEmpty()
 
     private val _state = MutableStateFlow(AssistantUiState())
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
@@ -56,6 +62,8 @@ class AssistantViewModel @Inject constructor(
     private var streamJob: Job? = null
 
     val isPageScope: Boolean get() = pageId != null
+
+    fun accessToken(): String? = session.accessToken
 
     fun onInputChange(value: String) {
         _state.update { it.copy(input = value) }

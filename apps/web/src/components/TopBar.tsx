@@ -2,7 +2,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { ThemeToggle } from "./ThemeToggle";
 import { NotificationBell } from "./NotificationBell";
-import { ChatIcon, DeskIcon, GraphIcon, WrenchIcon } from "./Icons";
+import { ChatIcon, DeskIcon, GraphIcon, SparkIcon, WrenchIcon } from "./Icons";
 
 export type Mode = "simple" | "workbench" | "admin";
 
@@ -44,6 +44,14 @@ export function TopBar({ mode, right }: { mode: Mode; right?: React.ReactNode })
           </NavLink>
         ))}
       </nav>
+      <NavLink
+        className={({ isActive }) => (isActive ? "navlink icon-btn active" : "navlink icon-btn")}
+        to="/secretary"
+        title="小秘书"
+        aria-label="小秘书"
+      >
+        <SparkIcon size={17} />
+      </NavLink>
       <NavLink
         className={({ isActive }) => (isActive ? "navlink icon-btn active" : "navlink icon-btn")}
         to="/knowledge-graph"

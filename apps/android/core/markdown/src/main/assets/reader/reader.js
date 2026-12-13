@@ -5,6 +5,29 @@
   var MERMAID_TIMEOUT_MS = 8000;
   var md = null;
   var renderSeq = 0;
+  var heightRaf = 0;
+
+  /**
+   * 气泡内嵌时按内容高度回报给原生层；阅读页没有注入 KHHost，调用会被静默忽略。
+   * 必须量 body：根元素的 scrollHeight 不会小于视口高度，一旦视口被调大就再也回不落。
+   */
+  function reportHeight() {
+    var host = window.KHHost;
+    if (!host || typeof host.reportHeight !== "function") return;
+    var body = document.body;
+    var height = body ? Math.ceil(body.getBoundingClientRect().height) : 0;
+    if (height > 0) {
+      try { host.reportHeight(height); } catch (e) {}
+    }
+  }
+
+  function scheduleHeight() {
+    if (heightRaf) return;
+    heightRaf = requestAnimationFrame(function () {
+      heightRaf = 0;
+      reportHeight();
+    });
+  }
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -200,6 +223,7 @@
       if (new TextEncoder().encode(code).length > MAX_MERMAID_BYTES) {
         block.innerHTML = '<pre class="mermaid-error">' + escapeHtml(code) +
           '</pre><div class="mermaid-msg">源码超过 64 KB，仅显示文本</div>';
+        scheduleHeight();
         return;
       }
       var id = "kh-mermaid-" + token + "-" + index;
@@ -209,6 +233,7 @@
         done = true;
         block.innerHTML = '<pre class="mermaid-error">' + escapeHtml(code) +
           '</pre><div class="mermaid-msg">渲染超时，仅显示文本</div>';
+        scheduleHeight();
       }, MERMAID_TIMEOUT_MS);
       Promise.resolve(window.mermaid.render(id, code)).then(function (result) {
         if (done) return;
@@ -217,6 +242,7 @@
         var svg = result && result.svg ? result.svg : (typeof result === "string" ? result : "");
         if (!svg) throw new Error("渲染结果为空");
         block.innerHTML = scrubSvg(svg);
+        scheduleHeight();
       }).catch(function (err) {
         if (done) return;
         done = true;
@@ -224,6 +250,7 @@
         block.innerHTML = '<pre class="mermaid-error">' + escapeHtml(code) +
           '</pre><div class="mermaid-msg">Mermaid 渲染失败：' +
           escapeHtml(err && err.message ? err.message : err) + "</div>";
+        scheduleHeight();
       });
     });
   }
@@ -248,16 +275,27 @@
     var token = ++renderSeq;
     var dark = !!options.dark;
     document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.body.classList.toggle("compact", !!options.compact);
     applyColors(options);
     try {
       var prepared = mathify(source || "");
       root.innerHTML = renderMath(initMarkdown().render(prepared.text), prepared.items);
     } catch (e) {
       root.innerHTML = "<pre>" + escapeHtml(source) + "</pre>";
+      scheduleHeight();
       return;
     }
     renderMermaid(root, token, dark);
+    scheduleHeight();
   }
 
   window.KHReader = { render: render };
+
+  window.addEventListener("load", scheduleHeight);
+  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+    document.fonts.ready.then(scheduleHeight);
+  }
+  if (typeof ResizeObserver === "function" && document.body) {
+    new ResizeObserver(scheduleHeight).observe(document.body);
+  }
 })();

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { embedTexts, rerankTexts } from "@kh/shared";
+import { embedTexts, estimateTokens, rerankTexts } from "@kh/shared";
 import { stsQuery, stsScore, type StsClientConfig } from "../common/sts.client";
 import { PrismaService } from "../prisma/prisma.service";
 import { env } from "../config/env";
@@ -228,7 +228,7 @@ export class SearchService {
       until?: Date;
       limit?: number;
       pageId?: string;
-      /** 每篇文档最多取几块进上下文；RAG 缺省 2，/search 清单仍固定每页 1 块。 */
+      /** 每篇文档最多取几块进上下文；RAG 缺省 env.rag.chunksPerDoc，/search 清单仍固定每页 1 块。 */
       chunksPerDoc?: number;
     },
   ): Promise<RagRetrieval> {
@@ -265,7 +265,7 @@ export class SearchService {
       0,
       env.rag.rerankCandidates,
       opts?.pageId,
-      Math.min(Math.max(opts?.chunksPerDoc ?? 2, 1), 4),
+      Math.min(Math.max(opts?.chunksPerDoc ?? env.rag.chunksPerDoc, 1), 4),
       remaining(),
     );
     const baseline = result.items.slice(0, limit);
@@ -617,15 +617,22 @@ export class SearchService {
           const seen = new Set(items.map((i) => i.chunkId));
           const perPage = new Map<string, number>();
           const cap = limit * chunksPerDoc;
-          for (const f of fused) {
-            if (items.length >= cap) break;
-            if (!inWindow.has(f.pageId) || seen.has(f.chunkId)) continue;
-            if ((perPage.get(f.pageId) ?? 0) + 1 >= chunksPerDoc) continue;
-            const page = meta.get(f.pageId);
-            if (!page) continue;
-            perPage.set(f.pageId, (perPage.get(f.pageId) ?? 0) + 1);
-            seen.add(f.chunkId);
-            items.push(toItem(f, page, f.score));
+          // 词块（表格单元格、标题残片）先让位：相似度极高却不含可作答的正文，
+          // 会把每页名额占满，把同页的正文块挤到门外（实测见 env.rag.minEvidenceTokens）。
+          // 第一趟只收有正文量的块，收不满再第二趟照旧全收，纯表格页不因门槛丢召回。
+          const thin = (t: string) => estimateTokens(t) < env.rag.minEvidenceTokens;
+          for (const skipThin of [true, false]) {
+            for (const f of fused) {
+              if (items.length >= cap) break;
+              if (!inWindow.has(f.pageId) || seen.has(f.chunkId)) continue;
+              if ((perPage.get(f.pageId) ?? 0) + 1 >= chunksPerDoc) continue;
+              if (skipThin && thin(f.text)) continue;
+              const page = meta.get(f.pageId);
+              if (!page) continue;
+              perPage.set(f.pageId, (perPage.get(f.pageId) ?? 0) + 1);
+              seen.add(f.chunkId);
+              items.push(toItem(f, page, f.score));
+            }
           }
         }
 

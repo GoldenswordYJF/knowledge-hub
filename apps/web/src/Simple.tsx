@@ -73,6 +73,9 @@ export function Simple() {
   const [pendingClip, setPendingClip] = useState<PendingClip | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  /** 当前把第一行钉在窗口顶部的那条回答；用户手动滚过就交还滚动权。 */
+  const pinnedMsgRef = useRef<number | null>(null);
+  const manualScrollRef = useRef(false);
 
   const editableSpaces: Space[] = useMemo(
     () => (me?.spaces ?? []).filter((s) => s.myRole === "admin" || s.myRole === "editor"),
@@ -89,8 +92,36 @@ export function Simple() {
       .catch(() => undefined);
   }, []);
 
+  // 滚动策略：新回答出现时把它的**第一行钉到窗口顶部**，流式追加期间保持这个位置。
+  // 旧写法是一路滚到底，长回答生成时开头被顶出屏幕，用户问完还得往上翻找答案（2026-11-30 手机实测）。
+  // 用户自己滚过（滚轮/触摸/键盘）就交还滚动权，本轮不再干预；下一条回答重新钉。
+  // 监听挂在 window 上：手机整页滚动时滚动容器不是 .chat-list，事件只冒泡到 document/window。
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+    const onManual = () => {
+      manualScrollRef.current = true;
+    };
+    window.addEventListener("wheel", onManual, { passive: true });
+    window.addEventListener("touchmove", onManual, { passive: true });
+    window.addEventListener("keydown", onManual);
+    return () => {
+      window.removeEventListener("wheel", onManual);
+      window.removeEventListener("touchmove", onManual);
+      window.removeEventListener("keydown", onManual);
+    };
+  }, []);
+
+  useEffect(() => {
+    const last = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!last) return;
+    if (pinnedMsgRef.current !== last.id) {
+      pinnedMsgRef.current = last.id;
+      manualScrollRef.current = false;
+    }
+    if (manualScrollRef.current) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-mid="${last.id}"]`);
+    // scrollIntoView 让浏览器自己找滚动祖先（手机整页滚动、桌面在容器里），
+    // 顶部留白由 .msg 的 scroll-margin-top 负责，避免第一行被 sticky 顶栏压住。
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [messages]);
 
   const send = async () => {
@@ -414,9 +445,9 @@ export function Simple() {
               </div>
             )}
             {messages.map((m) => (
-              <div key={m.id} className={`msg ${m.role === "user" ? "msg-user" : "msg-assistant"}`}>
+              <div key={m.id} data-mid={m.id} className={`msg ${m.role === "user" ? "msg-user" : "msg-assistant"}`}>
                 <div className="bubble" style={m.error ? { color: "#b42318" } : undefined}>
-                  {m.role === "assistant" ? (m.text ? <Markdown text={m.text} /> : "…") : m.text}
+                  {m.role === "assistant" ? (m.text ? <Markdown text={m.text} streaming={busy && m.id === messages[messages.length - 1]?.id} /> : "…") : m.text}
                 </div>
                 {m.role === "assistant" && (m.citations?.length ?? 0) > 0 && (
                   <div className="cite-list">

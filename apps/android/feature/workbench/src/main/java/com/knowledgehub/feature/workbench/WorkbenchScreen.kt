@@ -64,6 +64,7 @@ fun WorkbenchRoute(
     onOpenClip: () -> Unit,
     onOpenUploads: () -> Unit,
     onOpenTasks: () -> Unit,
+    onOpenSecretary: () -> Unit,
     onOpenNotifications: () -> Unit,
     unread: Int,
     viewModel: WorkbenchViewModel = hiltViewModel(),
@@ -157,6 +158,33 @@ fun WorkbenchRoute(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     QuickAction("剪藏链接", Icons.Filled.Share, Modifier.weight(1f), onClick = onOpenClip)
                     QuickAction("上传文件", Icons.Filled.Add, Modifier.weight(1f), onClick = onOpenUploads)
+                }
+            }
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenSecretary),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Spacer(Modifier.size(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("小秘书", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "记任务、排先后、拆解目标",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
                 }
             }
             item {

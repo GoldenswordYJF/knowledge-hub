@@ -2,13 +2,10 @@ package com.knowledgehub.feature.reader
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.net.Uri
 import android.os.Environment
-import android.text.method.LinkMovementMethod
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
@@ -17,7 +14,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,21 +55,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.knowledgehub.core.data.MediaUrls
+import com.knowledgehub.core.markdown.ComposeMarkdown
+import com.knowledgehub.core.markdown.RichMarkdownView
+import com.knowledgehub.core.markdown.fetchAuthed
+import com.knowledgehub.core.markdown.needsRichMarkdown
+import com.knowledgehub.core.markdown.serverOrigin
 import com.knowledgehub.core.model.PageDetail
 import com.knowledgehub.core.model.PageObjectInfo
 import com.knowledgehub.core.ui.pageCategoryLabel
 import com.knowledgehub.core.ui.pageTypeLabel
 import com.knowledgehub.core.ui.relativeTime
-import io.noties.markwon.Markwon
-import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
-import io.noties.markwon.ext.tables.TablePlugin
-import io.noties.markwon.image.ImagesPlugin
 import kotlinx.coroutines.Dispatchers
-import org.json.JSONObject
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,211 +175,14 @@ private fun MarkdownContent(page: PageDetail, apiBase: String, tokenProvider: ()
         return
     }
 
-    val context = LocalContext.current
-    val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
-    val linkColor = MaterialTheme.colorScheme.primary.toArgb()
-    val token = tokenProvider()
-    val client = rememberClient(token)
-    val markwon = remember(client) {
-        Markwon.builder(context)
-            .usePlugin(
-                ImagesPlugin.create { plugin ->
-                    plugin.addSchemeHandler(OkHttpSchemeHandler(client))
-                }
-            )
-            .usePlugin(TablePlugin.create(context))
-            .usePlugin(StrikethroughPlugin.create())
-            .build()
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth(),
-            factory = { ctx ->
-                TextView(ctx).apply {
-                    setTextColor(textColor)
-                    setLinkTextColor(linkColor)
-                    textSize = 16f
-                    setLineSpacing(0f, 1.25f)
-                    setBackgroundColor(Color.TRANSPARENT)
-                    movementMethod = LinkMovementMethod.getInstance()
-                }
-            },
-            update = { view ->
-                view.setTextColor(textColor)
-                view.setLinkTextColor(linkColor)
-                markwon.setMarkdown(view, markdown)
-            },
-        )
+        ComposeMarkdown(markdown, tokenProvider, Modifier.fillMaxWidth())
     }
-}
-
-@Composable
-private fun rememberClient(token: String?): OkHttpClient = remember(token) {
-    OkHttpClient.Builder()
-        .addInterceptor { chain ->
-            val request = chain.request()
-            val authed = token?.let {
-                request.newBuilder().header("Authorization", "Bearer $it").build()
-            } ?: request
-            chain.proceed(authed)
-        }
-        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
-}
-
-private const val RICH_READER_HOST = "khreader.local"
-
-private data class RichMarkdownConfig(
-    val markdown: String,
-    val dark: Boolean,
-    val text: String,
-    val muted: String,
-    val link: String,
-    val codeBg: String,
-    val border: String,
-)
-
-/**
- * 文档含 mermaid 围栏或公式时改用离线 WebView 渲染（markdown-it + KaTeX + Mermaid），
- * 与 Web 阅读区同引擎；普通笔记仍走 Markwon，避免无谓的整页替换。
- */
-private fun needsRichMarkdown(markdown: String): Boolean {
-    if (Regex("```\\s*mermaid\\b", RegexOption.IGNORE_CASE).containsMatchIn(markdown)) return true
-    if (markdown.contains("$$")) return true
-    if (markdown.contains("\\[") || markdown.contains("\\(")) return true
-    val inline = Regex("\\$(?=\\S)([^$\\n]{1,300}?)(?<=\\S)\\$")
-    return inline.findAll(markdown).any { match ->
-        val body = match.groupValues[1]
-        body.any { it == '\\' || it == '^' || it == '_' || it == '{' || it == '}' || it == '=' || it == '<' || it == '>' } ||
-            body.any(Char::isLetter) ||
-            (body.any(Char::isDigit) && body.any { it == '+' || it == '-' || it == '*' || it == '/' })
-    }
-}
-
-private fun argbHex(color: androidx.compose.ui.graphics.Color): String =
-    "#%06X".format(0xFFFFFF and color.toArgb())
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun RichMarkdownView(
-    markdown: String,
-    apiBase: String,
-    tokenProvider: () -> String?,
-) {
-    val context = LocalContext.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val config = RichMarkdownConfig(
-        markdown = markdown,
-        dark = dark,
-        text = argbHex(MaterialTheme.colorScheme.onSurface),
-        muted = argbHex(MaterialTheme.colorScheme.onSurfaceVariant),
-        link = argbHex(MaterialTheme.colorScheme.primary),
-        codeBg = argbHex(MaterialTheme.colorScheme.surfaceVariant),
-        border = argbHex(MaterialTheme.colorScheme.outlineVariant),
-    )
-    val html = remember(context) {
-        runCatching {
-            context.assets.open("reader/index.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.getOrElse { "" }
-    }
-    val origin = remember(apiBase) { serverOrigin(apiBase) }
-    // wrapper 与服务器同 scheme：http 服务器配 https 合成源会被 WebView 当混合内容拦掉
-    val wrapperUrl = origin?.let { "${it.substringBefore("://")}://$RICH_READER_HOST/reader/index.html" }
-    val serverHost = origin?.let { runCatching { URI(it).host }.getOrNull() }
-
-    if (wrapperUrl == null || html.isBlank()) {
-        Text(markdown, Modifier.fillMaxSize().padding(16.dp))
-        return
-    }
-
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.loadsImagesAutomatically = true
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                    ): Boolean {
-                        val url = request?.url ?: return true
-                        val scheme = url.scheme?.lowercase()
-                        if (scheme == "http" || scheme == "https") {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        }
-                        return true
-                    }
-
-                    override fun shouldInterceptRequest(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                    ): WebResourceResponse? {
-                        val url = request?.url ?: return null
-                        if (url.host == RICH_READER_HOST) {
-                            val path = url.path.orEmpty()
-                            if (!path.startsWith("/reader/")) return null
-                            return serveReaderAsset(context, path.removePrefix("/reader/"))
-                        }
-                        if (serverHost != null && url.host == serverHost && url.path.orEmpty().contains("/objects/")) {
-                            return fetchAuthed(url.toString(), tokenProvider())
-                        }
-                        return null
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        val current = view?.tag as? RichMarkdownConfig ?: return
-                        val js = "window.KHReader&&window.KHReader.render(" +
-                            JSONObject.quote(current.markdown) +
-                            ",{dark:${current.dark},text:'${current.text}',muted:'${current.muted}'," +
-                            "link:'${current.link}',codeBg:'${current.codeBg}',border:'${current.border}'})"
-                        view.evaluateJavascript(js, null)
-                    }
-                }
-                tag = config
-                loadDataWithBaseURL(wrapperUrl, html, "text/html", "utf-8", null)
-            }
-        },
-        update = { web ->
-            if (web.tag != config) {
-                web.tag = config
-                web.loadDataWithBaseURL(wrapperUrl, html, "text/html", "utf-8", null)
-            }
-        },
-    )
-}
-
-private fun serveReaderAsset(context: android.content.Context, name: String): WebResourceResponse? {
-    val clean = name.substringBefore('?').substringBefore('#')
-    if (clean.isBlank() || clean.contains("..")) return null
-    val stream = runCatching { context.assets.open("reader/$clean") }.getOrNull() ?: return null
-    val mime = when (clean.substringAfterLast('.', "").lowercase()) {
-        "js", "mjs" -> "text/javascript"
-        "css" -> "text/css"
-        "html" -> "text/html"
-        "json" -> "application/json"
-        "woff2" -> "font/woff2"
-        "woff" -> "font/woff"
-        "ttf" -> "font/ttf"
-        "svg" -> "image/svg+xml"
-        else -> "application/octet-stream"
-    }
-    return WebResourceResponse(mime, if (mime.startsWith("font/")) null else "utf-8", stream)
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -505,21 +301,6 @@ private fun buildWebClipHtml(raw: String, apiBase: String, dark: Boolean): Strin
     }
 }
 
-private fun fetchAuthed(url: String, token: String?): WebResourceResponse? = runCatching {
-    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 10_000
-        readTimeout = 20_000
-        instanceFollowRedirects = true
-        token?.let { setRequestProperty("Authorization", "Bearer $it") }
-    }
-    if (conn.responseCode !in 200..299) {
-        conn.disconnect()
-        return@runCatching null
-    }
-    val mime = conn.contentType?.substringBefore(';') ?: "application/octet-stream"
-    WebResourceResponse(mime, null, conn.inputStream)
-}.getOrNull()
-
 private val MESH_PREVIEW_EXTS = setOf("stl", "obj", "ply", "glb", "gltf")
 private const val MESH_PREVIEW_MAX_BYTES = 64L * 1024 * 1024
 private const val MESH_ORIGIN = "https://khmesh.local/mesh/index.html"
@@ -538,16 +319,6 @@ private fun extOf(page: PageDetail): String? {
 private fun meshExtOf(page: PageDetail): String? = extOf(page)?.takeIf { it in MESH_PREVIEW_EXTS }
 
 private fun isDrawio(page: PageDetail): Boolean = extOf(page) == "drawio"
-
-/** apiBase（…/api/v1）→ viewer 静态资源所在的源；API 前缀不能拼进 viewer 地址。 */
-private fun serverOrigin(apiBase: String): String? = runCatching {
-    val uri = URI(apiBase)
-    val scheme = uri.scheme?.lowercase()
-    val host = uri.host
-    if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) return null
-    val port = if (uri.port > 0) ":${uri.port}" else ""
-    "$scheme://$host$port"
-}.getOrNull()
 
 @Composable
 private fun FileContent(page: PageDetail, apiBase: String, tokenProvider: () -> String?) {

@@ -9,6 +9,9 @@ import com.knowledgehub.core.data.SyncRepository
 import com.knowledgehub.core.model.Space
 import com.knowledgehub.core.network.ApiException
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +50,7 @@ class WorkbenchViewModel @Inject constructor(
                 _state.update {
                     it.copy(loading = false, spaces = spaces, recent = recentStore.list())
                 }
-                launch { runCatching { sync.syncAll() } }
+                launch { syncAndPruneRecent() }
             } catch (e: ApiException) {
                 _state.update { it.copy(loading = false, error = e.message) }
             }
@@ -55,6 +58,27 @@ class WorkbenchViewModel @Inject constructor(
     }
 
     fun syncNow() {
-        viewModelScope.launch { runCatching { sync.syncAll() } }
+        viewModelScope.launch { syncAndPruneRecent() }
+    }
+
+    /** 以服务端为准剔除已删除/无权访问的页面，再补一次增量同步。 */
+    private suspend fun syncAndPruneRecent() {
+        pruneRecent()
+        sync.syncAll()
+    }
+
+    private suspend fun pruneRecent() {
+        val current = recentStore.list()
+        _state.update { it.copy(recent = current) }
+        if (current.isEmpty()) return
+        val gone = coroutineScope {
+            current.map { item ->
+                async { item.id.takeIf { repo.pageGone(it) == true } }
+            }.awaitAll()
+        }.filterNotNull()
+        if (gone.isEmpty()) return
+        recentStore.remove(gone)
+        val remaining = current.filterNot { it.id in gone }
+        _state.update { it.copy(recent = remaining) }
     }
 }

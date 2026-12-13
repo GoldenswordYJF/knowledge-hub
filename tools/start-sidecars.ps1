@@ -20,14 +20,15 @@ function Test-Port([int]$port) {
   } catch { return $false }
 }
 
-function Start-Sidecar([int]$port, [string]$script, [string]$log) {
+function Start-Sidecar([int]$port, [string]$script, [string]$log, [string]$envline = "") {
   if (Test-Health $port) { Write-Output "sidecar :$port already healthy"; return }
   if (Test-Port $port) { Write-Output "sidecar :$port port busy but unhealthy, skipped"; return }
   # PYTORCH_CUDA_ALLOC_CONF=expandable_segments must be set before torch import.
-  $line = 'set "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" && cd /d ' + $root + ' && "' + $py + '" ' + $script + ' >> ' + $log + ' 2>&1'
+  $line = 'set "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" && ' + $envline + 'cd /d ' + $root + ' && "' + $py + '" ' + $script + ' >> ' + $log + ' 2>&1'
   Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $line -WindowStyle Hidden
   Write-Output "sidecar :$port starting (log $log)"
 }
 
 Start-Sidecar 8083 "infra\spike\sts\server.py" "$root\apps\api\var\sts-cuda.log"
-Start-Sidecar 8084 "infra\spike\rerank\server.py" "$root\apps\api\var\rerank-cuda.log"
+# 重排 fp16：显存 2473→1419 MiB，S0/困难集 MRR 与 fp32 一致，门禁 11/11（开发记录 E-77）。
+Start-Sidecar 8084 "infra\spike\rerank\server.py" "$root\apps\api\var\rerank-cuda.log" 'set "KH_RERANK_DTYPE=float16" && '

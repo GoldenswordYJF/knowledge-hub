@@ -1,4 +1,4 @@
-package com.knowledgehub.feature.reader
+package com.knowledgehub.core.markdown
 
 import android.net.Uri
 import io.noties.markwon.image.ImageItem

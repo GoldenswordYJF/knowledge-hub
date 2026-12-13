@@ -97,6 +97,8 @@ private fun AssistantTab(onOpenPage: (String) -> Unit, mode: Int, onMode: (Int) 
     val state by viewModel.state.collectAsStateWithLifecycle()
     AssistantPanel(
         state = state,
+        apiBase = viewModel.apiBase,
+        tokenProvider = viewModel::accessToken,
         onInputChange = viewModel::onInputChange,
         onSend = viewModel::send,
         onStop = viewModel::stop,

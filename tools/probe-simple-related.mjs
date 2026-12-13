@@ -1,5 +1,8 @@
-// 简洁模式「无答案 → 相关文件清单」探针：手机 390×844 下发一个短关键词（模型通常拒答），
+// 简洁模式「无答案 → 相关文件清单」探针：手机 390×844 下发一个门禁判死的关键词，
 // 断言拒答气泡后仍列出 ≥1 条文件卡（点击可进页）。0=PASS。
+// 缺省题用「紫色河马的迁徙路线」：语料外、重排分低于阈值，拒答路径稳定。
+// 「无人机」这类有资料的裸关键词自 R-1134 起会补一次主题综述直接作答，不再走这条兜底，
+// 要看那条链路用 --with-citations（同一轮里再问一句，断言只出引用卡、不出文件清单）。
 // 运行：node tools/probe-simple-related.mjs [baseUrl] [query] [--with-citations]
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -9,7 +12,7 @@ import { join } from "node:path";
 const args = process.argv.slice(2).filter((a) => a !== "--with-citations");
 const withCitations = process.argv.includes("--with-citations");
 const base = args[0] ?? "http://127.0.0.1:5173";
-const q = args[1] ?? "无人机";
+const q = args[1] ?? "紫色河马的迁徙路线";
 const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const PORT = 10970 + (process.pid % 300);
 const W = 390, H = 844;
@@ -20,7 +23,7 @@ setTimeout(() => { console.error("watchdog 180s"); process.exit(2); }, 180_000).
 
 const login = await fetch(`${base}/auth/login`, {
   method: "POST", headers: { "content-type": "application/json" },
-  body: JSON.stringify({ email: "admin@kh.local", password: "change_me_admin" }),
+  body: JSON.stringify({ email: "admin@kh.local", password: "Adm1nPassw0rd!23" }),
 });
 if (!login.ok) { console.error("login", login.status); process.exit(2); }
 const cookies = (login.headers.getSetCookie?.() ?? []).map((c) => {
@@ -93,10 +96,10 @@ try {
   writeFileSync("var/preview-shots/simple-related.png", Buffer.from(shot1.data, "base64"));
 
   if (withCitations) {
-    const st2 = await ask("无人机有哪些应用场景");
+    const st2 = await ask("无人机");
     const cites = st2?.cards.filter((c) => /^c\d/.test(c.idx)) ?? [];
     const files2 = st2?.cards.filter((c) => c.idx === "文件") ?? [];
-    check("S-06 正常作答只给引用", cites.length > 0 && files2.length === 0, `cites=${cites.length} files=${files2.length}`);
+    check("S-06 关键词综述只给引用", cites.length > 0 && files2.length === 0, `cites=${cites.length} files=${files2.length}`);
     const shot2 = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync("var/preview-shots/simple-citations.png", Buffer.from(shot2.data, "base64"));
   }

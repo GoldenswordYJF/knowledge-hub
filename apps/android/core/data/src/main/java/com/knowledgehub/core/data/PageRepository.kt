@@ -28,6 +28,7 @@ class PageRepository @Inject constructor(
     private val api: KhApi,
     private val db: KhDatabase,
     private val gate: VersionGate,
+    private val recentStore: RecentPagesStore,
 ) {
 
     suspend fun spaces(): List<Space> = try {
@@ -130,6 +131,7 @@ class PageRepository @Inject constructor(
     suspend fun deletePage(pageId: String) {
         gate.ensureWritable()
         apiCall { api.deletePage(pageId) }
+        recentStore.remove(listOf(pageId))
         runCatching {
             db.withTransaction {
                 val ids = listOf(pageId)
@@ -147,12 +149,24 @@ class PageRepository @Inject constructor(
         pageIds.chunked(200).forEach { chunk ->
             apiCall { api.bulkDeletePages(spaceId, BulkIdsRequest(chunk)) }
         }
+        recentStore.remove(pageIds)
         runCatching {
             db.withTransaction {
                 db.pageObjectDao().deleteByPageIds(pageIds)
                 db.pageContentDao().deleteByPageIds(pageIds)
                 db.pageDao().deleteByIds(pageIds)
             }
+        }
+    }
+
+    /** 服务端页面是否已不可见（删除/失去权限）；网络等未知错误返回 null，避免误删。 */
+    suspend fun pageGone(id: String): Boolean? = try {
+        apiCall { api.page(id) }
+        false
+    } catch (e: ApiException) {
+        when (e.httpStatus) {
+            403, 404, 410 -> true
+            else -> null
         }
     }
 

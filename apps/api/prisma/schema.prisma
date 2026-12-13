@@ -50,6 +50,7 @@ model User {
   pageApprovals       Approval[]      @relation("ApprovalRequester")
   decidedApprovals    Approval[]      @relation("ApprovalDecider")
   notifications       Notification[]
+  secretaryTasks      SecretaryTask[]
   systemSettings      SystemSetting[]
   backups             Backup[]
 
@@ -956,6 +957,47 @@ model Notification {
 
   @@index([userId, readAt, createdAt])
   @@map("notifications")
+}
+
+// 小秘书 S1：任务（树形 parent/children）+ 依赖（dependsOn/blocks 两侧）。
+// status/priority/source 的取值域由手写迁移的 CHECK 约束落地。
+model SecretaryTask {
+  id           String    @id @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  parentTaskId String?   @map("parent_task_id") @db.Uuid
+  title        String    @db.VarChar(120)
+  detail       String    @default("") @db.Text
+  status       String    @default("inbox") @db.VarChar(16)
+  priority     String    @default("normal") @db.VarChar(8)
+  dueAt        DateTime? @map("due_at") @db.Timestamptz(6)
+  source       String    @default("manual") @db.VarChar(8)
+  sourceText   String?   @map("source_text") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    SecretaryTask?     @relation("SecretaryTaskTree", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  children  SecretaryTask[]    @relation("SecretaryTaskTree")
+  dependsOn SecretaryTaskDep[] @relation("TaskDependsOn")
+  blocks    SecretaryTaskDep[] @relation("TaskBlocks")
+
+  @@index([userId, deletedAt, status, dueAt])
+  @@index([parentTaskId])
+  @@map("secretary_tasks")
+}
+
+model SecretaryTaskDep {
+  taskId      String   @map("task_id") @db.Uuid
+  dependsOnId String   @map("depends_on_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  task      SecretaryTask @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn SecretaryTask @relation("TaskBlocks", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnId])
+  @@index([dependsOnId])
+  @@map("secretary_task_deps")
 }
 
 model SystemSetting {

@@ -26,10 +26,12 @@ android {
 
 dependencies {
     api(project(":core:ui"))
+    implementation(project(":core:markdown"))
     implementation(project(":core:data"))
     implementation(project(":core:model"))
     implementation(project(":core:datastore"))
     implementation(project(":core:network"))
+    implementation(project(":core:auth"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

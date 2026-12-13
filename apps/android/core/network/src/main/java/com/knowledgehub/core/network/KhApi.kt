@@ -2,6 +2,7 @@ package com.knowledgehub.core.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
@@ -147,6 +148,39 @@ interface KhApi {
         @Part("description") description: RequestBody? = null,
         @Header("Idempotency-Key") idempotencyKey: String? = null,
     ): UploadResultDto
+
+    @GET("secretary/tasks")
+    suspend fun secretaryTasks(
+        @Query("status") status: String? = null,
+        @Query("due") due: String? = null,
+        @Query("limit") limit: Int = 100,
+        @Query("cursor") cursor: String? = null,
+        @Query("tz") tz: String? = null,
+    ): SecretaryListDto
+
+    @GET("secretary/tasks/{id}")
+    suspend fun secretaryTask(@Path("id") id: String): SecretaryDetailDto
+
+    @POST("secretary/tasks")
+    suspend fun createSecretaryTask(@Body body: SecretaryCreateRequest): SecretaryTaskDto
+
+    @PATCH("secretary/tasks/{id}")
+    suspend fun patchSecretaryTask(@Path("id") id: String, @Body body: JsonObject): SecretaryTaskDto
+
+    @DELETE("secretary/tasks/{id}")
+    suspend fun deleteSecretaryTask(@Path("id") id: String)
+
+    @PUT("secretary/tasks/{id}/dependencies")
+    suspend fun setSecretaryDeps(@Path("id") id: String, @Body body: SecretaryDepsRequest): SecretaryRelationsDto
+
+    @POST("secretary/tasks/extract")
+    suspend fun extractSecretary(@Body body: SecretaryExtractRequest): SecretaryExtractResponse
+
+    @POST("secretary/tasks/{id}/decompose")
+    suspend fun decomposeSecretary(@Path("id") id: String, @Body body: SecretaryDecomposeRequest): SecretaryExtractResponse
+
+    @POST("secretary/tasks/bulk")
+    suspend fun bulkSecretary(@Body body: SecretaryBulkRequest): SecretaryBulkResponse
 }
 
 @Serializable
@@ -218,3 +252,101 @@ data class ApiErrorDetail(
     @SerialName("requestId") val requestId: String? = null,
     val details: kotlinx.serialization.json.JsonElement? = null,
 )
+
+@Serializable
+data class SecretaryTaskDto(
+    val id: String,
+    val title: String,
+    val detail: String = "",
+    val status: String = "inbox",
+    val priority: String = "normal",
+    val dueAt: String? = null,
+    val parentTaskId: String? = null,
+    val source: String = "manual",
+    val openDeps: Int = 0,
+    val childTotal: Int = 0,
+    val childDone: Int = 0,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class SecretaryListDto(
+    val items: List<SecretaryTaskDto> = emptyList(),
+    val nextCursor: String? = null,
+    val hasMore: Boolean = false,
+)
+
+@Serializable
+data class SecretaryRefDto(val id: String, val title: String, val status: String? = null, val dueAt: String? = null)
+
+@Serializable
+data class SecretaryDetailDto(
+    val task: SecretaryTaskDto,
+    val parent: SecretaryRefDto? = null,
+    val children: List<SecretaryRefDto> = emptyList(),
+    val dependsOn: List<SecretaryRefDto> = emptyList(),
+    val blocks: List<SecretaryRefDto> = emptyList(),
+)
+
+@Serializable
+data class SecretaryRelationsDto(
+    val dependsOn: List<SecretaryRefDto> = emptyList(),
+    val blocks: List<SecretaryRefDto> = emptyList(),
+)
+
+@Serializable
+data class SecretaryCreateRequest(
+    val title: String,
+    val detail: String? = null,
+    val dueAt: String? = null,
+    val priority: String? = null,
+    val parentTaskId: String? = null,
+    val sourceText: String? = null,
+)
+
+@Serializable
+data class SecretaryDraftDto(
+    val title: String,
+    val detail: String = "",
+    val dueAt: String? = null,
+    val priority: String = "normal",
+    val question: String? = null,
+    val dependsOn: List<Int> = emptyList(),
+)
+
+@Serializable
+data class SecretaryExtractRequest(val text: String, val tz: String)
+
+@Serializable
+data class SecretaryDecomposeRequest(val tz: String, val hint: String? = null)
+
+@Serializable
+data class SecretaryExtractResponse(
+    val tasks: List<SecretaryDraftDto> = emptyList(),
+    val partial: Boolean = false,
+    val dropped: Int = 0,
+    val modelPurpose: String? = null,
+)
+
+@Serializable
+data class SecretaryDepsRequest(val dependsOn: List<String>)
+
+@Serializable
+data class SecretaryBulkItem(
+    val title: String,
+    val detail: String = "",
+    val dueAt: String? = null,
+    val priority: String = "normal",
+    val dependsOn: List<Int> = emptyList(),
+)
+
+@Serializable
+data class SecretaryBulkRequest(
+    val tasks: List<SecretaryBulkItem>,
+    val sourceText: String? = null,
+    val parentTaskId: String? = null,
+)
+
+@Serializable
+data class SecretaryBulkResponse(val tasks: List<SecretaryTaskDto> = emptyList(), val edges: Int = 0)

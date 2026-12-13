@@ -99,6 +99,15 @@ export const GraphIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** 小秘书：星芒。 */
+export function SparkIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** 通知：铃铛。 */
 export const BellIcon = (p: IconProps) => (
   <Svg {...p}>

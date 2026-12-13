@@ -64,6 +64,8 @@ import com.knowledgehub.feature.profile.ProfileHomeRoute
 import com.knowledgehub.feature.profile.SettingsRoute
 import com.knowledgehub.feature.reader.ReaderRoute
 import com.knowledgehub.feature.search.SearchRoute
+import com.knowledgehub.feature.secretary.SecretaryDetailRoute
+import com.knowledgehub.feature.secretary.SecretaryRoute
 import com.knowledgehub.feature.space.InboxRoute
 import com.knowledgehub.feature.space.RecycleBinRoute
 import com.knowledgehub.feature.space.SpaceListRoute
@@ -153,6 +155,7 @@ fun AppRoot(vm: AppViewModel) {
                                 onOpenClip = { nav.navigate("clip") },
                                 onOpenUploads = { nav.navigate("uploads") },
                                 onOpenTasks = { nav.navigate("tasks") },
+                                onOpenSecretary = { nav.navigate("secretary") { launchSingleTop = true } },
                                 onOpenNotifications = { nav.navigate("notifications") },
                                 unread = unread,
                             )
@@ -279,6 +282,15 @@ fun AppRoot(vm: AppViewModel) {
                                 onOpenPage = { nav.navigate("page/$it") },
                             )
                         }
+                        composable("secretary") {
+                            SecretaryRoute(
+                                onBack = { nav.popBackStack() },
+                                onOpenTask = { nav.navigate("secretary/$it") },
+                            )
+                        }
+                        composable("secretary/{taskId}") {
+                            SecretaryDetailRoute(onBack = { nav.popBackStack() })
+                        }
                         composable("devices") {
                             DevicesRoute(
                                 onBack = { nav.popBackStack() },
@@ -346,6 +358,11 @@ private fun NavHostController.openDeepLink(raw: String): Boolean {
         "notifications" -> {
             val id = segments.getOrNull(1)
             navigate(if (id != null) "notifications?highlight=$id" else "notifications")
+            true
+        }
+        "secretary" -> {
+            val id = segments.getOrNull(1)
+            navigate(if (id != null) "secretary/$id" else "secretary") { launchSingleTop = true }
             true
         }
         else -> false

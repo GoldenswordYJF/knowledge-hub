@@ -26,6 +26,7 @@ android {
 
 dependencies {
     api(project(":core:ui"))
+    implementation(project(":core:markdown"))
     implementation(project(":core:data"))
     implementation(project(":core:model"))
     implementation(project(":core:datastore"))
@@ -41,11 +42,4 @@ dependencies {
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
-    implementation(libs.markwon.core)
-    implementation(libs.markwon.tables)
-    implementation(libs.markwon.strikethrough)
-    implementation(libs.markwon.image)
-    implementation(libs.okhttp)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.knowledgehub.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.2.4"
+        versionCode = 17
+        versionName = "1.2.5"
     }
 
     buildTypes {
@@ -59,6 +59,7 @@ dependencies {
     implementation(project(":feature:search"))
     implementation(project(":feature:assistant"))
     implementation(project(":feature:uploads"))
+    implementation(project(":feature:secretary"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

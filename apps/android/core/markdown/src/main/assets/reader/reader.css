@@ -33,6 +33,12 @@ body {
 
 #content { min-height: 100%; }
 
+/* 聊天气泡内嵌：气泡自带内边距，这里只留极小留白并略收字号 */
+body.compact {
+  font-size: 15px;
+  padding: 2px 0 4px;
+}
+
 h1, h2, h3, h4, h5, h6 {
   margin: 1.2em 0 0.5em;
   line-height: 1.3;

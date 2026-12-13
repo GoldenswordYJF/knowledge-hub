@@ -65,7 +65,8 @@ const readyExpr = `(() => {
   if (!reader) return { has: false };
   const meta = (reader.querySelector('.reader-meta')?.textContent ?? '');
   const link = reader.querySelector('.reader-meta a');
-  const snap = [...reader.querySelectorAll('.reader-head a')].find((a) => a.textContent.includes('下载快照'));
+  const pdf = [...reader.querySelectorAll('.reader-head button')].find((b) => b.textContent.includes('下载 PDF'));
+  const printSrc = reader.querySelector('.clip-print-src');
   return {
     has: true,
     badge: reader.querySelector('.reader-meta .badge')?.textContent ?? '',
@@ -74,8 +75,8 @@ const readyExpr = `(() => {
     h1: reader.querySelector('.reader-head h1')?.textContent ?? '',
     bodyText: reader.querySelector('.reader-body')?.textContent ?? '',
     editBtn: [...reader.querySelectorAll('button')].some((b) => b.textContent.trim() === '编辑'),
-    snapshotBtn: !!snap,
-    snapshotHref: snap?.getAttribute('href') ?? '',
+    pdfBtn: !!pdf,
+    printSrcHidden: !!printSrc && getComputedStyle(printSrc).display === 'none',
   };
 })()`;
 
@@ -91,6 +92,10 @@ const clipHtmlExpr = `(() => {
   const mainRect = main?.getBoundingClientRect();
   const readerRect = reader?.getBoundingClientRect();
   const bodyRect = readerBody?.getBoundingClientRect();
+  // 正文卡铺满的是 reader 的内容盒（reader 自带 32px/8px 横向内边距），不是 main 的整宽。
+  const rcs = reader ? getComputedStyle(reader) : null;
+  const padL = rcs ? parseFloat(rcs.paddingLeft) || 0 : 0;
+  const padR = rcs ? parseFloat(rcs.paddingRight) || 0 : 0;
   const near = (a, b) => Math.abs(a - b) <= 1;
   return {
     has: !!body,
@@ -106,9 +111,12 @@ const clipHtmlExpr = `(() => {
     readerRight: readerRect && mainRect ? mainRect.right - readerRect.right : -1,
     bodyRight: bodyRect && mainRect ? mainRect.right - bodyRect.right : -1,
     fullWidth: !!(main && readerRect && bodyRect && mainRect &&
-      near(main.clientWidth, readerRect.width) && near(main.clientWidth, bodyRect.width) &&
-      near(readerRect.left, mainRect.left) && near(bodyRect.left, mainRect.left) &&
-      near(readerRect.right, mainRect.right) && near(bodyRect.right, mainRect.right)),
+      near(main.clientWidth, readerRect.width) &&
+      near(readerRect.width - padL - padR, bodyRect.width) &&
+      near(readerRect.left, mainRect.left) &&
+      near(bodyRect.left, readerRect.left + padL) &&
+      near(readerRect.right, mainRect.right) &&
+      near(bodyRect.right, readerRect.right - padR)),
   };
 })()`;
 
@@ -254,7 +262,7 @@ async function main() {
     expect("reader", r,
       r.has && r.badge === "网页剪藏" && r.linkHref.startsWith("https://example.com") &&
       r.meta.includes("抓取于") && r.h1.includes("UI 剪藏夹具 KRZ9900") &&
-      r.bodyText.includes("剪藏正文关键词") && !r.editBtn && !r.snapshotBtn,
+      r.bodyText.includes("剪藏正文关键词") && !r.editBtn && !r.pdfBtn,
       "阅读页缺少来源/抓取时间/正文，或仍可编辑");
     await shot("reader-ready");
 
@@ -269,9 +277,46 @@ async function main() {
     if (snapId) {
       await open(`/pages/${snapId}`);
       const s = await evalExpr(readyExpr);
-      expect("snapshot-download", s,
-        s.has && s.snapshotBtn && /\/objects\/[0-9a-f-]+\/download$/.test(s.snapshotHref) && !s.editBtn,
-        "有快照的剪藏页缺少「下载快照」或链接不对");
+      expect("pdf-download", s,
+        s.has && s.pdfBtn && s.printSrcHidden && !s.editBtn,
+        "有快照的剪藏页缺少「下载 PDF」按钮，或打印专用来源行在屏幕上未隐藏");
+      const clickedPrint = await evalExpr(`(() => {
+        window.__khPrinted = 0;
+        window.print = () => { window.__khPrinted += 1; };
+        const b = [...document.querySelectorAll('.reader-head button')].find((x) => x.textContent.includes('下载 PDF'));
+        b?.click();
+        return !!b;
+      })()`);
+      // 打印处理会先等正文图片加载/解码完成再 print，这里轮询直到它调用。
+      let printCalls = 0;
+      for (let i = 0; i < 40; i++) {
+        await sleep(200);
+        printCalls = (await evalExpr(`window.__khPrinted ?? 0`)) ?? 0;
+        if (printCalls > 0) break;
+      }
+      expect("pdf-print-called", { clicked: clickedPrint, calls: printCalls },
+        clickedPrint && printCalls === 1, "点击「下载 PDF」未调用 window.print");
+      await cdp.send("Emulation.setEmulatedMedia", { media: "print" });
+      const media = await evalExpr(`(() => {
+        const disp = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).display : 'missing'; };
+        return {
+          topbar: disp('.topbar'), tree: disp('.wb-tree'), ai: disp('.wb-ai'),
+          src: disp('.clip-print-src'),
+          textChars: document.querySelector('.reader-body')?.innerText.length ?? 0,
+        };
+      })()`);
+      expect("print-media-css", media,
+        media.topbar === "none" && media.tree === "none" && media.ai === "none" &&
+        media.src === "block" && media.textChars > 0,
+        "打印媒体下外壳未隐藏、来源行未显示或正文为空");
+      const pdf = await cdp.send("Page.printToPDF", { printBackground: true });
+      const bytes = Buffer.from(pdf.data, "base64");
+      mkdirSync(OUT, { recursive: true });
+      writeFileSync(join(OUT, "reader-snapshot.pdf"), bytes);
+      expect("print-pdf", { size: bytes.length, magic: bytes.subarray(0, 5).toString() },
+        bytes.subarray(0, 5).toString() === "%PDF-" && bytes.length > 1500,
+        "printToPDF 未产出有效 PDF");
+      await cdp.send("Emulation.setEmulatedMedia", { media: "" });
       await shot("reader-snapshot");
     }
 
@@ -285,6 +330,22 @@ async function main() {
       expect("clip-html-fullwidth-desktop", h, h.fullWidth,
         `剪藏正文未占满预览宽度 main=${h.mainWidth} reader=${h.readerWidth} body=${h.bodyWidth}`);
       await shot("reader-html");
+      await cdp.send("Emulation.setEmulatedMedia", { media: "print" });
+      const hp = await evalExpr(`(() => {
+        const md = document.querySelector('.reader-body .md-html');
+        const tbl = md?.querySelector('table');
+        return { md: !!md, display: md ? getComputedStyle(md).display : 'missing',
+                 cols: tbl ? tbl.querySelectorAll('th').length : 0 };
+      })()`);
+      expect("print-clip-html", hp, hp.md && hp.display !== "none" && hp.cols === 2,
+        "打印媒体下剪藏 HTML 正文或表格被隐藏");
+      const pdf2 = await cdp.send("Page.printToPDF", { printBackground: true });
+      const bytes2 = Buffer.from(pdf2.data, "base64");
+      writeFileSync(join(OUT, "reader-clip.pdf"), bytes2);
+      expect("print-clip-pdf", { size: bytes2.length, magic: bytes2.subarray(0, 5).toString() },
+        bytes2.subarray(0, 5).toString() === "%PDF-" && bytes2.length > 3000,
+        "剪藏 HTML 页 printToPDF 未产出有效 PDF");
+      await cdp.send("Emulation.setEmulatedMedia", { media: "" });
 
       await cdp.send("Emulation.setDeviceMetricsOverride", {
         width: 393, height: 852, deviceScaleFactor: 1, mobile: true,

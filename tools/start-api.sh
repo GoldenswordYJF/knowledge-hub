@@ -5,7 +5,7 @@
 set -uo pipefail
 TOOLS_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$TOOLS_DIR/../apps/api"
-export DATABASE_URL="${DATABASE_URL:-postgresql://kh:change_me_pg@localhost:5432/kh}"
+export DATABASE_URL="${DATABASE_URL:-postgresql://kh:kh_dev_pw_2026@localhost:5432/kh}"
 export PORT="${PORT:-4000}"
 # 线上默认开启 OCR 与 ASR（要关就显式 KH_OCR=0 / KH_ASR=0 启动）；解释器缺省用仓库内独立 venv。
 REPO_DIR="$(cd "$TOOLS_DIR/.." && pwd)"
@@ -15,6 +15,12 @@ export KH_OCR_MAX_PAGES="${KH_OCR_MAX_PAGES:-50}"
 export KH_ASR="${KH_ASR:-1}"
 export KH_ASR_PY="${KH_ASR_PY:-$REPO_DIR/.venv-asr/bin/python}"
 export KH_ASR_MAX_SECONDS="${KH_ASR_MAX_SECONDS:-3600}"
+# 检索增强四路全开（2026-11-30 实测后定档，见 开发记录 R-1166+）：
+#   STS_ENABLED=1        → 第四路 ColBERT MaxSim（8083；索引侧 indexing.service 同旗标回填 sts_tokens）
+#   KH_KNOWLEDGE_RECALL=1 → 知识节点召回路（5096 节点全有嵌入、1 条活跃发布）
+# 都可用显式 0 关闭回退到"只有 dense+BM25+rerank"的原行为；侧车不可用时两条路都静默降级，不阻塞问答。
+export STS_ENABLED="${STS_ENABLED:-1}"
+export KH_KNOWLEDGE_RECALL="${KH_KNOWLEDGE_RECALL:-1}"
 # 聊天模型 id 跟随 8080 实际加载的档案：切档（27B / IQ3_S / NVFP4）不必回来改这里，
 # 否则 env.ts 的缺省 bonsai2-27b 会让所有问答 400。8080 未起或不可达时退回缺省。
 export KH_HOST_IP="${KH_HOST_IP:-172.29.64.1}"

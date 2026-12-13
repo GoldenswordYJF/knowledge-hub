@@ -6,6 +6,8 @@ import { Workbench } from "./Workbench";
 import { Admin } from "./Admin";
 import { Graph } from "./Graph";
 import { KnowledgeGraph } from "./KnowledgeGraph";
+import { Secretary } from "./Secretary";
+import { SecretaryDetail } from "./SecretaryDetail";
 
 export function App() {
   return (
@@ -18,6 +20,8 @@ export function App() {
         <Route path="/search" element={<Workbench />} />
         <Route path="/graph" element={<Graph />} />
         <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
+        <Route path="/secretary" element={<Secretary />} />
+        <Route path="/secretary/:taskId" element={<SecretaryDetail />} />
         <Route element={<RequireMaintain />}>
           <Route path="/admin" element={<Admin />} />
         </Route>

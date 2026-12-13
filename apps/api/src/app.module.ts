@@ -20,6 +20,7 @@ import { CrawlsModule } from "./crawls/crawls.module";
 import { GraphModule } from "./graph/graph.module";
 import { KnowledgeModule } from "./knowledge/knowledge.module";
 import { TopicsModule } from "./topics/topics.module";
+import { SecretaryModule } from "./secretary/secretary.module";
 import { SyncModule } from "./sync/sync.module";
 import { AuthGuard } from "./common/guards/auth.guard";
 import { CsrfGuard } from "./common/guards/csrf.guard";
@@ -47,6 +48,7 @@ import { RolesGuard } from "./common/guards/roles.guard";
     GraphModule,
     KnowledgeModule,
     TopicsModule,
+    SecretaryModule,
     SyncModule,
   ],
   providers: [

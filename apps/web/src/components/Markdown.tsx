@@ -1,11 +1,15 @@
 import React, { Suspense, lazy, type ReactNode } from "react";
+import { MathTex } from "./Math";
 
 /** 引擎只在真遇到 mermaid 围栏时才落进页面：主包因此不含任何绘图代码。 */
 const LazyMermaid = lazy(() => import("./MermaidDiagram"));
 
-/** 安全的最小 Markdown 渲染：只生成 React 元素，不注入 HTML。 */
-export function Markdown({ text }: { text: string }) {
-  return <div className="md">{parseBlocks(text)}</div>;
+/**
+ * 安全的最小 Markdown 渲染：只生成 React 元素，不注入 HTML。
+ * `streaming` 为真时 mermaid 围栏先显示源码，等答复结束再渲染，避免逐字重绘引擎。
+ */
+export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  return <div className="md">{parseBlocks(text, streaming)}</div>;
 }
 
 function CodeBlock(code: string, key: number): ReactNode {
@@ -27,7 +31,7 @@ export function MermaidSource({ code }: { code: string }) {
   );
 }
 
-function parseBlocks(src: string): ReactNode[] {
+function parseBlocks(src: string, streaming: boolean): ReactNode[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -37,6 +41,12 @@ function parseBlocks(src: string): ReactNode[] {
     const trimmed = line.trim();
     if (!trimmed) {
       i += 1;
+      continue;
+    }
+    const mathBlock = takeDisplayMath(lines, i);
+    if (mathBlock) {
+      out.push(<MathTex key={key++} tex={mathBlock.tex} display />);
+      i = mathBlock.next;
       continue;
     }
     if (trimmed.startsWith("```")) {
@@ -50,7 +60,7 @@ function parseBlocks(src: string): ReactNode[] {
       i += 1;
       const body = code.join("\n");
       if (/^mermaid\b/i.test(info)) {
-        out.push(<MermaidSource key={key++} code={body} />);
+        out.push(streaming ? CodeBlock(body, key++) : <MermaidSource key={key++} code={body} />);
         continue;
       }
       out.push(CodeBlock(body, key++));
@@ -140,13 +150,40 @@ function parseBlocks(src: string): ReactNode[] {
     const para: string[] = [];
     while (i < lines.length) {
       const cur = (lines[i] ?? "").trim();
-      if (!cur || /^(#{1,4}\s|```|>|[-*]\s|\d+[.)]\s)/.test(cur)) break;
+      if (!cur || /^(#{1,4}\s|```|>|[-*]\s|\d+[.)]\s|\$\$|\\\[)/.test(cur)) break;
       para.push(cur);
       i += 1;
     }
     out.push(<p key={key++}>{inline(para.join(" "))}</p>);
   }
   return out;
+}
+
+/** 块级公式：`$$…$$` / `\[…\]`，可跨行；未闭合返回 null 交给普通段落。 */
+function takeDisplayMath(lines: string[], i: number): { tex: string; next: number } | null {
+  const first = (lines[i] ?? "").trim();
+  for (const [open, close] of [["$$", "$$"], ["\\[", "\\]"]] as const) {
+    if (!first.startsWith(open)) continue;
+    const rest = first.slice(open.length);
+    if (rest.endsWith(close)) {
+      const tex = rest.slice(0, -close.length).trim();
+      return tex ? { tex, next: i + 1 } : null;
+    }
+    const body = [rest];
+    let j = i + 1;
+    while (j < lines.length) {
+      const cur = (lines[j] ?? "").trim();
+      if (cur.endsWith(close)) {
+        body.push(cur.slice(0, -close.length));
+        const tex = body.join("\n").trim();
+        return tex ? { tex, next: j + 1 } : null;
+      }
+      body.push(lines[j] ?? "");
+      j += 1;
+    }
+    return null;
+  }
+  return null;
 }
 
 function splitRow(line: string): string[] {
@@ -182,11 +219,36 @@ function safeUrl(raw: string): string | null {
   return /^(https?:\/\/|\/|\.{1,2}\/)/i.test(url) ? url : null;
 }
 
+/** 行内公式的“像公式”判定：排除价格/美元等普通 `$…$` 片段。与安卓阅读页同一启发式。 */
+function looksLikeMath(body: string): boolean {
+  if (!body || body.length > 300) return false;
+  if (body.includes("\n")) return false;
+  if (/^\s|\s$/.test(body)) return false;
+  return (
+    /[\\^_{}=<>]/.test(body) ||
+    /[A-Za-z]/.test(body) ||
+    (/[0-9]/.test(body) && /[+\-*/]/.test(body))
+  );
+}
+
 function inline(text: string): ReactNode[] {
   const parts = text.split(
-    /(!\[[^\]]*\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`|\[c\d+\]|\[[^\]]+\]\([^)]+\))/g,
+    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?=\S)[^$\n]{1,300}?(?<=\S)\$|!\[[^\]]*\]\([^)]+\)|\*\*[^*]+\*\*|`[^`]+`|\[c\d+\]|\[[^\]]+\]\([^)]+\))/g,
   );
   return parts.filter(Boolean).map((part, i) => {
+    if (part.startsWith("$$") && part.endsWith("$$") && part.length > 4) {
+      return <MathTex key={i} tex={part.slice(2, -2)} display />;
+    }
+    if (part.startsWith("\\[") && part.endsWith("\\]") && part.length > 4) {
+      return <MathTex key={i} tex={part.slice(2, -2)} display />;
+    }
+    if (part.startsWith("\\(") && part.endsWith("\\)") && part.length > 4) {
+      return <MathTex key={i} tex={part.slice(2, -2)} display={false} />;
+    }
+    if (part.startsWith("$") && part.endsWith("$") && part.length > 2) {
+      const body = part.slice(1, -1);
+      return looksLikeMath(body) ? <MathTex key={i} tex={body} display={false} /> : <span key={i}>{part}</span>;
+    }
     const img = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(part);
     if (img) {
       const src = safeUrl(img[2]!);

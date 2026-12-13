@@ -43,6 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.knowledgehub.core.data.MediaUrls
+import com.knowledgehub.core.markdown.ComposeMarkdown
+import com.knowledgehub.core.markdown.RichMarkdownView
+import com.knowledgehub.core.markdown.needsRichMarkdown
 import com.knowledgehub.core.model.Citation
 import com.knowledgehub.core.ui.KhInputBar
 
@@ -68,6 +72,8 @@ fun AssistantRoute(
     ) { insets ->
         AssistantPanel(
             state = state,
+            apiBase = viewModel.apiBase,
+            tokenProvider = viewModel::accessToken,
             onInputChange = viewModel::onInputChange,
             onSend = viewModel::send,
             onStop = viewModel::stop,
@@ -81,6 +87,8 @@ fun AssistantRoute(
 @Composable
 fun AssistantPanel(
     state: AssistantUiState,
+    apiBase: String,
+    tokenProvider: () -> String?,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -138,10 +146,13 @@ fun AssistantPanel(
                     }
                 }
             }
+            val streamingId = state.messages.lastOrNull()?.takeIf { state.streaming }?.id
             items(state.messages, key = { it.id }) { message ->
                 MessageBubble(
                     message = message,
-                    streaming = state.streaming,
+                    streaming = message.id == streamingId,
+                    apiBase = apiBase,
+                    tokenProvider = tokenProvider,
                     onOpenPage = onOpenPage,
                     onRegenerate = onRegenerate,
                 )
@@ -207,6 +218,8 @@ private fun AiSparkleIcon() {
 private fun MessageBubble(
     message: ChatMessage,
     streaming: Boolean,
+    apiBase: String,
+    tokenProvider: () -> String?,
     onOpenPage: (String) -> Unit,
     onRegenerate: () -> Unit,
 ) {
@@ -225,16 +238,19 @@ private fun MessageBubble(
             },
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (message.text.isNotBlank()) {
-                    SelectionContainer {
-                        Text(message.text, style = MaterialTheme.typography.bodyMedium)
-                    }
-                } else if (!isUser && streaming) {
-                    Text(
-                        "正在思考…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when {
+                    message.text.isNotBlank() && !isUser && !streaming ->
+                        AssistantAnswer(message.text, apiBase, tokenProvider)
+                    message.text.isNotBlank() ->
+                        SelectionContainer {
+                            Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    !isUser && streaming ->
+                        Text(
+                            "正在思考…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                 }
                 if (message.citations.isNotEmpty()) {
                     Spacer(Modifier.size(8.dp))
@@ -246,6 +262,31 @@ private fun MessageBubble(
                     }
                 }
             }
+        }
+    }
+}
+
+/** 流式结束后再渲染富文本：公式/mermaid 走离线 WebView（整条铺开，由消息列表统一滚动），其余走 Markwon。 */
+@Composable
+private fun AssistantAnswer(text: String, apiBase: String, tokenProvider: () -> String?) {
+    val markdown = MediaUrls.rewriteMarkdown(text, apiBase)
+    if (needsRichMarkdown(markdown)) {
+        RichMarkdownView(
+            markdown = markdown,
+            apiBase = apiBase,
+            tokenProvider = tokenProvider,
+            modifier = Modifier.fillMaxWidth(),
+            fitContent = true,
+            compact = true,
+        )
+    } else {
+        SelectionContainer {
+            ComposeMarkdown(
+                markdown = markdown,
+                tokenProvider = tokenProvider,
+                modifier = Modifier.fillMaxWidth(),
+                textSize = 15f,
+            )
         }
     }
 }

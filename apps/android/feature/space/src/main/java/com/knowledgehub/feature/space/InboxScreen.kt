@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -217,18 +218,19 @@ fun InboxRoute(
                     FilterChip(
                         selected = state.filter == filter,
                         onClick = { viewModel.selectFilter(filter) },
-                        label = { Text(filter.label) },
+                        label = {},
+                        leadingIcon = { FilterChipIcon(filter) },
                     )
                 }
                 item(key = "recycle-bin") {
                     FilterChip(
                         selected = false,
                         onClick = onOpenRecycleBin,
-                        label = { Text("回收站") },
+                        label = {},
                         leadingIcon = {
                             Icon(
                                 Icons.Filled.Delete,
-                                contentDescription = null,
+                                contentDescription = "回收站",
                                 modifier = Modifier.size(18.dp),
                             )
                         },
@@ -582,6 +584,31 @@ private fun Timeline(
             }
         }
     }
+}
+
+@Composable
+private fun FilterChipIcon(filter: InboxFilter) {
+    val desc = filter.label
+    when (filter) {
+        InboxFilter.IMAGE -> Icon(
+            painterResource(R.drawable.ic_image),
+            contentDescription = desc,
+            modifier = Modifier.size(18.dp),
+        )
+        InboxFilter.FILE -> Icon(
+            painterResource(R.drawable.ic_attach_file),
+            contentDescription = desc,
+            modifier = Modifier.size(18.dp),
+        )
+        else -> Icon(filterVector(filter), contentDescription = desc, modifier = Modifier.size(18.dp))
+    }
+}
+
+private fun filterVector(filter: InboxFilter): ImageVector = when (filter) {
+    InboxFilter.WEB -> Icons.Filled.Share
+    InboxFilter.NOTE -> Icons.Filled.Edit
+    InboxFilter.ALL -> Icons.Filled.Menu
+    else -> Icons.Filled.List
 }
 
 @OptIn(ExperimentalFoundationApi::class)

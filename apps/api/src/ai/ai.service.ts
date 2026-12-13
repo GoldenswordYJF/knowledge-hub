@@ -26,12 +26,15 @@ import type { AuthKind } from "../common/request-context";
 import { clampLimit, decodeCursor, encodeCursor, envelope, filtersHash } from "../common/cursor";
 import { AiStreamService, type LiveStream } from "./ai-stream.service";
 import { streamCompletion, ChatStreamError, type ChatMessage, type ChatUsage } from "./chat-client";
-import { buildRetrievalQuery } from "./retrieval-query";
+import { buildRetrievalQuery, isBareTopicQuery } from "./retrieval-query";
 import {
   NO_ANSWER_TEXT,
   buildContext,
   estimateTokens,
   extractCitationNumbers,
+  isRefusalOnly,
+  isRefusalPending,
+  topicDigestInstruction,
   type BuiltContext,
 } from "./context";
 import type { ChatDto, PageAskDto } from "./ai.dto";
@@ -448,6 +451,33 @@ export class AiService {
     let usage: ChatUsage = {};
     let citations: Citation[] = [];
 
+    /**
+     * 关键词题的正文先扣住不发：扣住的这段如果整段就是一句拒答，就改走主题综述，
+     * 用户不会先看到「未找到」再看到答案；一旦判定它是真答案（出现句读、超出 12 字），
+     * 立刻整段补发、恢复正常流式。只在开关未关、"检索有资料、门禁也放行"的裸关键词题上生效，
+     * 其余输入 holding 起始即为假，feed 与 send 完全等价（回退：RAG_TOPIC_DIGEST=0）。
+     */
+    const digestEligible = env.rag.topicDigest && !noAnswerByScore && built.chunks.length > 0 && isBareTopicQuery(question);
+    const refusalBuffer = () => {
+      let hold = "";
+      let holding = digestEligible;
+      const release = (): void => {
+        holding = false;
+        if (hold) send("delta", { text: hold });
+        hold = "";
+      };
+      const feed = (event: string, data: unknown): void => {
+        if (event !== "delta" || !holding) {
+          send(event, data);
+          return;
+        }
+        hold += (data as { text?: string }).text ?? "";
+        if (isRefusalPending(hold)) return;
+        release();
+      };
+      return { feed, held: () => holding, release };
+    };
+
     const finish = async (text: string, cited: Citation[], degraded?: string): Promise<void> => {
       send("citations", {
         items: cited.map((c) => ({
@@ -486,38 +516,83 @@ export class AiService {
         answer = NO_ANSWER_TEXT;
         send("delta", { text: answer });
       } else {
-        const first = await this.streamOnce(route, messages, ctrl.signal, send);
-        answer = first.text;
-        usage = first.usage;
+        const first = refusalBuffer();
+        const firstRes = await this.streamOnce(route, messages, ctrl.signal, first.feed);
+        answer = firstRes.text;
+        usage = firstRes.usage;
         citations = this.mapCitations(answer, built.chunks);
-        if (!citations.length && !answer.includes(NO_ANSWER_TEXT)) {
-          if (!answer.trim() || first.truncated) {
-            // 正文空 / 截断到没引用：重试只会再吃一次预算（思考占满 max_tokens 时必然如此）。
-            // 不补"引用校验重试"占位，直接把命中资料交给用户。
-            const fallback = retrievalOnlyAnswer(built.chunks, "empty_answer");
-            send("delta", { text: fallback.text });
-            await finish(fallback.text, this.mapCitations(fallback.text, fallback.chunks), "empty_answer");
-            this.log.warn(`chat 正文为空或截断，降级为检索 session=${sessionId} out=${answer.length}ch truncated=${first.truncated}`);
-            return;
-          }
-          // 设计 3.3.6：无有效引用时以更严格提示重试一次。
-          send("delta", { text: RETRY_MARKER });
-          answer += RETRY_MARKER;
-          const retry = await this.streamOnce(
+        if (digestEligible && first.held() && answer.trim() && isRefusalOnly(answer) && !citations.length) {
+          // 整段正文就是那句拒答，而资料确实给了：按关键词补一次综述（本片口径，见开发记录 R-1134）。
+          // 综述同样先扣住：它若仍只回一句拒答（实测语料外关键词），改写过的说法不会漏给用户，
+          // 也不会出现"两句未找到连着发"的重复正文。
+          const digest = refusalBuffer();
+          const digestRes = await this.streamOnce(
             route,
             [
               ...messages.slice(0, -1),
-              { role: "user", content: `${messages[messages.length - 1]!.content}\n\n${RETRY_HINT}` },
+              {
+                role: "user",
+                content: `${messages[messages.length - 1]!.content}\n\n${topicDigestInstruction(question)}`,
+              },
             ],
             ctrl.signal,
-            send,
+            digest.feed,
           );
-          answer += retry.text;
-          citations = this.mapCitations(retry.text, built.chunks);
           usage = {
-            inputTokens: sumMaybe(usage.inputTokens, retry.usage.inputTokens),
-            outputTokens: sumMaybe(usage.outputTokens, retry.usage.outputTokens),
+            inputTokens: sumMaybe(usage.inputTokens, digestRes.usage.inputTokens),
+            outputTokens: sumMaybe(usage.outputTokens, digestRes.usage.outputTokens),
           };
+          const digestCited = this.mapCitations(digestRes.text, built.chunks);
+          if (digestCited.length) {
+            answer = digestRes.text;
+            citations = digestCited;
+            this.log.log(`chat 关键词综述 session=${sessionId} q=${JSON.stringify(question)} out=${answer.length}ch citations=${citations.length}`);
+          } else if (digest.held() && (!digestRes.text.trim() || isRefusalOnly(digestRes.text))) {
+            // 综述仍整段拒答（实测语料外关键词），或干脆没吐正文：改写过的说法不漏给用户，
+            // 统一回固定话术，简洁模式的文件清单兜底照旧生效。
+            answer = NO_ANSWER_TEXT;
+            send("delta", { text: answer });
+            this.log.warn(`chat 关键词综述仍无引用 session=${sessionId} q=${JSON.stringify(question)}`);
+          } else {
+            // 综述给了正文却没标 [cN]：把扣住的补发出去，不补话术、不造引用，done 的 verified 如实反映"无引用"。
+            digest.release();
+            answer = digestRes.text;
+            this.log.warn(`chat 关键词综述未标注引用 session=${sessionId} q=${JSON.stringify(question)} out=${answer.length}ch`);
+          }
+        } else {
+          // 不是"裸关键词 + 整段拒答"：扣住的正文原样补发，之后的引用校验重试逻辑与改动前完全一致。
+          first.release();
+          // 整句就是拒答（含带尾句号的各种写法）时不再跑「引用校验重试」：
+          // 没有资料可引的第二次生成只会再吐一句"未找到"，还把这行噪声留在气泡里（实测「ISP」）。
+          if (!citations.length && !isRefusalOnly(answer)) {
+            if (!answer.trim() || firstRes.truncated) {
+              // 正文空 / 截断到没引用：重试只会再吃一次预算（思考占满 max_tokens 时必然如此）。
+              // 不补"引用校验重试"占位，直接把命中资料交给用户。
+              const fallback = retrievalOnlyAnswer(built.chunks, "empty_answer");
+              send("delta", { text: fallback.text });
+              await finish(fallback.text, this.mapCitations(fallback.text, fallback.chunks), "empty_answer");
+              this.log.warn(`chat 正文为空或截断，降级为检索 session=${sessionId} out=${answer.length}ch truncated=${firstRes.truncated}`);
+              return;
+            }
+            // 设计 3.3.6：无有效引用时以更严格提示重试一次。
+            send("delta", { text: RETRY_MARKER });
+            answer += RETRY_MARKER;
+            const retry = await this.streamOnce(
+              route,
+              [
+                ...messages.slice(0, -1),
+                { role: "user", content: `${messages[messages.length - 1]!.content}\n\n${RETRY_HINT}` },
+              ],
+              ctrl.signal,
+              send,
+            );
+            answer += retry.text;
+            citations = this.mapCitations(retry.text, built.chunks);
+            usage = {
+              inputTokens: sumMaybe(usage.inputTokens, retry.usage.inputTokens),
+              outputTokens: sumMaybe(usage.outputTokens, retry.usage.outputTokens),
+            };
+          }
         }
       }
 

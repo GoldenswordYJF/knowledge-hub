@@ -63,6 +63,8 @@ export async function jsonCompletion(opts: {
   maxTokens: number;
   timeoutMs?: number;
   reasoningEffort?: string;
+  /** false 时下发 chat_template_kwargs.enable_thinking=false；思考型模型的推理 token 会吃满 max_tokens 导致正文为空。 */
+  enableThinking?: boolean;
   temperature?: number;
   frequencyPenalty?: number;
   salvageOnLength?: boolean;
@@ -87,6 +89,7 @@ export async function jsonCompletion(opts: {
         temperature: opts.temperature ?? 0,
         max_tokens: opts.maxTokens,
         ...(opts.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+        ...(opts.enableThinking === undefined ? {} : { chat_template_kwargs: { enable_thinking: opts.enableThinking } }),
         ...(typeof opts.frequencyPenalty === "number" ? { frequency_penalty: opts.frequencyPenalty } : {}),
       }),
       signal: ctrl.signal,

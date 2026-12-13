@@ -26,6 +26,9 @@ MAX_LENGTH = int(os.environ.get("KH_RERANK_MAX_LENGTH", "512"))
 # 推理 batch：默认 32 时 32 篇×512 token 满载实测整卡 +986 MiB；8 把激活峰值砍到 1/4，
 # 代价只是 32 篇从 1 次 forward 变 4 次（实测总耗时仍在秒级，RAG 总预算 3s 内）。
 BATCH = int(os.environ.get("KH_RERANK_BATCH", "8"))
+# 权重精度：float32（缺省）/ float16 / bfloat16。fp16 权重减半（v2-m3 约省 1 GiB 显存），
+# 但分数是门禁（RAG_MIN_RERANK_SCORE）的输入，切换后须复测分离度（tools/probe-rerank-gate.ts）。
+DTYPE = os.environ.get("KH_RERANK_DTYPE", "float32").lower()
 
 app = FastAPI(title="KH Rerank")
 _state = {}
@@ -37,9 +40,14 @@ def _load():
     import time
 
     t0 = time.time()
-    _state["model"] = CrossEncoder(MODEL_DIR, device="cuda")
+    model_kwargs = None
+    if DTYPE in ("float16", "fp16", "half"):
+        model_kwargs = {"dtype": torch.float16}
+    elif DTYPE in ("bfloat16", "bf16"):
+        model_kwargs = {"dtype": torch.bfloat16}
+    _state["model"] = CrossEncoder(MODEL_DIR, device="cuda", model_kwargs=model_kwargs)
     _state["load_s"] = round(time.time() - t0, 2)
-    print(f"[rerank] model loaded in {_state['load_s']}s", flush=True)
+    print(f"[rerank] model loaded in {_state['load_s']}s (dtype={DTYPE})", flush=True)
 
 
 @app.get("/health")
@@ -49,6 +57,7 @@ def health():
         "model": MODEL_NAME,
         "load_s": _state.get("load_s"),
         "batch": BATCH,
+        "dtype": DTYPE,
     }
 
 
